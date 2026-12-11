@@ -6,7 +6,7 @@ import type { Status } from './status';
 /*
  * En R2 hay:
  *   panel.json               todos los datos
- *   archivos/<sha256>.<ext>  los PDF y Word
+ *   archivos/<sha256>.<ext>  los PDF y Word, comprimidos con gzip; la huella es la del original
  *   logos/<nombre>           los logos de los sistemas
  *   respaldos/<fecha>.json   los datos tal como estaban al empezar cada día con cambios
  */
@@ -145,5 +145,13 @@ export async function deleteFile(panel: Panel, sha256: string, ext: string) {
 export async function sendFile(key: string, headers: Record<string, string>) {
 	const file = await env.ARCHIVOS.get(key);
 	if (!file) return new Response('El archivo no existe.', { status: 404 });
-	return new Response(file.body as unknown as BodyInit, { headers: { 'X-Content-Type-Options': 'nosniff', ...headers } });
+	const all = new Headers({ 'X-Content-Type-Options': 'nosniff', ...headers });
+	const body = file.body as unknown as ReadableStream<Uint8Array<ArrayBuffer>>;
+	if (file.httpMetadata?.contentEncoding !== 'gzip') return new Response(body, { headers: all });
+	// Al desarrollar, Vite corta las respuestas comprimidas: se abren aquí.
+	if (import.meta.env.DEV) return new Response(body.pipeThrough(new DecompressionStream('gzip')), { headers: all });
+	// En Cloudflare se envían tal cual y los abre el navegador, así el servidor no gasta tiempo en eso.
+	all.set('Content-Encoding', 'gzip');
+	const init = { headers: all, encodeBody: 'manual' };
+	return new Response(body, init);
 }

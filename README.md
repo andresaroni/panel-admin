@@ -26,7 +26,7 @@ Hace falta una sola vez:
 
 ## Tus datos
 
-Todo está en el bucket: `panel.json` (clientes, sistemas y proformas), `archivos/` (PDF y Word) y `logos/`.
+Todo está en el bucket: `panel.json` (clientes, sistemas y proformas), `archivos/` (PDF y Word, comprimidos con gzip sin pérdida) y `logos/` (en WebP).
 Antes del primer cambio de cada día se guarda una copia en `respaldos/`; para volver atrás, súbela como `panel.json`.
 
 ## Dónde está cada cosa

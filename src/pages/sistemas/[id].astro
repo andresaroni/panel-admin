@@ -70,7 +70,7 @@ const value = await formValues(Astro.request, !!saved?.error, system ?? { client
 					aria-describedby="logo-nota"
 					class="input mt-1.5 file:mr-3 file:rounded file:border-0 file:bg-field file:px-3 file:py-1 file:font-semibold file:text-ink"
 				/>
-				<p id="logo-nota" class="mt-1.5 text-sm text-muted">PNG, JPG, WebP o SVG de hasta 5 MB. Sin logo se muestran las iniciales.</p>
+				<p id="logo-nota" class="mt-1.5 text-sm text-muted">PNG, JPG, WebP o SVG de hasta 5 MB; se guarda en WebP para que pese menos. Sin logo se muestran las iniciales.</p>
 				{
 					system?.logo && (
 						<label class="mt-2 flex min-h-11 items-center gap-3">
@@ -112,3 +112,19 @@ const value = await formValues(Astro.request, !!saved?.error, system ?? { client
 		}
 	</div>
 </Panel>
+
+<script>
+	import { toWebp } from '../../scripts/logo';
+
+	const input = document.querySelector<HTMLInputElement>('#logo')!;
+	const form = input.form!;
+	form.addEventListener('submit', async (e) => {
+		const file = input.files?.[0];
+		if (!file) return;
+		e.preventDefault();
+		const picked = new DataTransfer();
+		picked.items.add(await toWebp(file));
+		input.files = picked.files;
+		form.submit();
+	});
+</script>

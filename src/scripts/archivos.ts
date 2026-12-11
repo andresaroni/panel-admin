@@ -20,23 +20,29 @@ async function metaOf(bytes: Uint8Array) {
 	}
 }
 
+async function hashOf(bytes: BufferSource) {
+	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+	return [...hash].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** La huella del archivo y los datos que trae. */
 export async function readFile(file: File) {
 	const bytes = new Uint8Array(await file.arrayBuffer());
-	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
 	return {
-		sha: [...hash].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+		sha: await hashOf(bytes),
 		name: file.name,
 		meta: /\.pdf$/i.test(file.name) ? await metaOf(bytes) : '',
 	};
 }
 
-/** Copia el archivo a R2. */
+/** Copia el archivo a R2, comprimido si así pesa menos. Es sin pérdida: al abrirlo vuelve a ser idéntico. */
 export async function uploadFile(file: File, sha: string) {
 	const ext = file.name.split('.').pop()!.toLowerCase();
-	const response = await fetch(`/archivos/subir/${sha}.${ext}`, {
+	const zipped = await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+	const smaller = zipped.byteLength < file.size;
+	const response = await fetch(`/archivos/subir/${sha}.${ext}${smaller ? `?gzip=${await hashOf(zipped)}` : ''}`, {
 		method: 'PUT',
-		body: file,
+		body: smaller ? zipped : file,
 		headers: { 'Content-Type': 'application/octet-stream' },
 	});
 	if (!response.ok) throw new Error(`${file.name}: ${await response.text()}`);
