@@ -1,4 +1,4 @@
-import type { Panel } from './db';
+import type { Panel, ProformaRow } from './db';
 import { plural } from './format';
 import { readProforma, type PdfProforma } from './pdf';
 
@@ -33,14 +33,19 @@ function clientFor(panel: Panel, { client }: PdfProforma): number | null {
 export interface Imported {
 	result: 'nueva' | 'actualizada' | 'repetida';
 	date: string;
+	row: ProformaRow;
 }
+
+/** La proforma del panel a la que pertenece ese PDF, si ya está. */
+export const proformaOf = (panel: Panel, pdf: PdfProforma) =>
+	panel.proformas.find((p) => p.number === pdf.number && p.client_key === keyOf(pdf.client.name));
 
 /** Guarda los datos de una proforma del generador. Devuelve null si el archivo no lo es. */
 export function importProforma(panel: Panel, file: Uploaded): Imported | null {
 	const pdf = readProforma(file.meta);
 	if (!pdf) return null;
 	const same = panel.proformas.find((p) => p.versions.some((v) => v.sha256 === file.sha));
-	if (same) return { result: 'repetida', date: same.date };
+	if (same) return { result: 'repetida', date: same.date, row: same };
 
 	// Lo que cambia con cada PDF.
 	const current = {
@@ -54,8 +59,7 @@ export function importProforma(panel: Panel, file: Uploaded): Imported | null {
 		generated_at: pdf.generatedAt,
 		notes: pdf.notes,
 	};
-	const key = keyOf(pdf.client.name);
-	let row = panel.proformas.find((p) => p.number === pdf.number && p.client_key === key);
+	let row = proformaOf(panel, pdf);
 	let done: Imported;
 	if (!row) {
 		row = {
@@ -63,22 +67,22 @@ export function importProforma(panel: Panel, file: Uploaded): Imported | null {
 			id: panel.nextId++,
 			number: pdf.number,
 			pdf_client: pdf.client.name,
-			client_key: key,
+			client_key: keyOf(pdf.client.name),
 			client_id: clientFor(panel, pdf),
 			system_id: panel.systems.find((s) => s.name.toLowerCase() === pdf.project.toLowerCase())?.id ?? null,
 			status: pdf.status,
 			versions: [],
 		};
 		panel.proformas.push(row);
-		done = { result: 'nueva', date: pdf.date };
+		done = { result: 'nueva', date: pdf.date, row };
 	} else if (pdf.generatedAt >= row.generated_at) {
 		// El estado puesto en el panel se respeta, salvo que lo hayas cambiado también en el generador.
 		const status = row.pdf_status === pdf.status ? row.status : pdf.status;
 		Object.assign(row, current, { status });
-		done = { result: 'actualizada', date: pdf.date };
+		done = { result: 'actualizada', date: pdf.date, row };
 	} else {
 		// Una versión más antigua: se guarda, pero no cambia los datos.
-		done = { result: 'repetida', date: row.date };
+		done = { result: 'repetida', date: row.date, row };
 	}
 	row.versions.push({ id: panel.nextId++, sha256: file.sha, name: file.name, generated_at: pdf.generatedAt });
 	panel.removed = panel.removed.filter((sha) => sha !== file.sha);

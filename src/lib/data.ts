@@ -51,24 +51,31 @@ export interface Entry {
 	client: string;
 	client_id: number | null;
 	title: string;
+	/** Lo que también sirve para buscarlo, aunque no se vea. */
+	keywords?: string;
 	/** «PDF» o «Word», solo en los documentos subidos. */
 	format?: string;
 	proforma?: Proforma;
 }
 
+/** Cómo se llama una proforma mientras no le pongas un nombre: «PRO-2026-022, Frankodealers». */
+export const originalTitle = (p: { number: string; project: string }) => [p.number, p.project].filter(Boolean).join(', ');
+
 /** Todo lo guardado, de lo más reciente a lo más antiguo. */
 export function history(panel: Panel): Entry[] {
-	const fromGenerator = listProformas(panel).map(
-		(p): Entry => ({
+	const fromGenerator = listProformas(panel).map((p): Entry => {
+		const original = originalTitle(p);
+		return {
 			href: `/proformas/${p.id}`,
 			kind: 'proforma',
 			date: p.date,
 			client: p.client,
 			client_id: p.client_id,
-			title: [p.number, p.project].filter(Boolean).join(', '),
+			title: p.title || original,
+			keywords: original,
 			proforma: p,
-		}),
-	);
+		};
+	});
 	const uploaded = listDocuments(panel).map(
 		(d): Entry => ({
 			href: `/proformas/documento/${d.id}`,
@@ -85,7 +92,7 @@ export function history(panel: Panel): Entry[] {
 
 /** Busca cada palabra en el cliente, el título, el tipo y la fecha, sin distinguir acentos. */
 export function matches(entry: Entry, text: string) {
-	const content = keyOf([entry.client, entry.title, KIND_LABEL[entry.kind], entry.format, entry.date].join(' '));
+	const content = keyOf([entry.client, entry.title, entry.keywords, KIND_LABEL[entry.kind], entry.format, entry.date].join(' '));
 	return keyOf(text).split(' ').every((word) => content.includes(word));
 }
 

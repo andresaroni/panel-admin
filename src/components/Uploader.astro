@@ -55,11 +55,13 @@ const clients = listClients(panel);
 		<div data-fields class="mt-3 grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
 			<KindField />
 			<DateFields />
-			<label class="sm:col-span-2">
+		</div>
+		<div data-title class="mt-3">
+			<label class="block">
 				<span class="font-medium">Nombre</span>
 				<input name="title" class="input mt-1.5" />
 			</label>
-			<p class="text-sm text-muted sm:col-span-2">La fecha sugerida es la última vez que se modificó el archivo. Corrígela si no es la del documento.</p>
+			<p data-note class="mt-3 text-sm text-muted">La fecha sugerida es la última vez que se modificó el archivo. Corrígela si no es la del documento.</p>
 		</div>
 	</li>
 </template>
@@ -84,6 +86,7 @@ const clients = listClients(panel);
 	const MAX_SIZE = 20 * 1024 * 1024;
 
 	type Read = Awaited<ReturnType<typeof readFile>>;
+	type Known = NonNullable<Awaited<ReturnType<typeof actions.documents.inspect>>['data']>[number];
 	let rows: { file: File; read: Read; known: boolean; element: HTMLElement }[] = [];
 
 	function showError(message: string) {
@@ -98,7 +101,7 @@ const clients = listClients(panel);
 		if (!rows.length) dialog.close();
 	}
 
-	function addRow(file: File, read: Read, known: string | null) {
+	function addRow(file: File, read: Read, known: Known) {
 		const element = (template.content.cloneNode(true) as DocumentFragment).firstElementChild as HTMLElement;
 		const find = <T extends HTMLElement>(selector: string) => element.querySelector<T>(selector)!;
 		const field = (name: string) => find<HTMLInputElement>(`[name="${name}"]`);
@@ -107,10 +110,15 @@ const clients = listClients(panel);
 		for (const name of ['sha', 'name', 'meta'] as const) field(name).value = read[name];
 		if (known) {
 			// Los campos se envían vacíos para no desordenar las listas.
-			find('[data-known]').textContent = known;
+			find('[data-known]').textContent = known.note;
 			find('[data-known]').hidden = false;
 			find('[data-fields]').hidden = true;
 			field('year').required = false;
+			if (known.proforma) {
+				field('title').value = known.proforma.title;
+				field('title').placeholder = known.proforma.original;
+				find('[data-note]').textContent = 'Con este nombre se ve en el historial.';
+			} else find('[data-title]').hidden = true;
 		} else {
 			const modified = new Date(file.lastModified);
 			field('title').value = file.name.replace(/\.[^.]+$/, '');

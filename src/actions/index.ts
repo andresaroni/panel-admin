@@ -1,11 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
-import { getClient } from '../lib/data';
+import { getClient, originalTitle } from '../lib/data';
 import { change, deleteFile, fileKey, logoKey } from '../lib/db';
 import { DOC_TYPES, KINDS, extOf, joinDate, knownDocument } from '../lib/documents';
 import { dateLong, plural } from '../lib/format';
-import { importFolder, importProforma } from '../lib/import';
+import { importFolder, importProforma, proformaOf } from '../lib/import';
 import { LOGO_TYPES } from '../lib/logo';
 import { readProforma } from '../lib/pdf';
 import { STATUSES } from '../lib/status';
@@ -43,15 +43,20 @@ async function deleteLogo(name: string) {
 
 export const server = {
 	documents: {
-		/** Antes de subir: qué archivos se reconocen solos. Los demás (null) necesitan fecha. */
+		/** Antes de subir: qué archivos se reconocen solos. Los demás (null) necesitan fecha. A las proformas se les puede poner nombre. */
 		inspect: defineAction({
 			input: z.array(uploaded),
 			handler: (files, { locals }) =>
 				files.map((file) => {
 					const before = knownDocument(locals.panel, file.sha);
-					if (before) return `Ya está guardado como «${before.title}».`;
+					if (before) return { note: `Ya está guardado como «${before.title}».` };
 					const p = readProforma(file.meta);
-					return p && `${p.number}${p.client.name && ` de ${p.client.name}`}, ${dateLong(p.date)}. La fecha y los datos se leen del PDF.`;
+					return (
+						p && {
+							note: `${p.number}${p.client.name && ` de ${p.client.name}`}, ${dateLong(p.date)}. La fecha y los datos se leen del PDF.`,
+							proforma: { title: proformaOf(locals.panel, p)?.title ?? '', original: originalTitle(p) },
+						}
+					);
 				}),
 		}),
 		/** Anota los archivos que el navegador acaba de subir. Cada lista trae un valor por archivo, en el mismo orden. */
@@ -82,6 +87,7 @@ export const server = {
 							// Las proformas del generador traen sus datos; lo demás se guarda como documento.
 							const imported = importProforma(panel, { sha, name, meta: input.meta[i] ?? '' });
 							if (imported) {
+								imported.row.title = input.title[i]?.trim() || imported.row.title;
 								done[imported.result]++;
 								date = imported.date;
 								continue;
@@ -167,6 +173,16 @@ export const server = {
 				if (stored.includes(false)) throw bad('Un archivo no se terminó de subir.');
 				return { changes: await change(locals, (panel) => importFolder(panel, files)) };
 			},
+		}),
+		/** El nombre que se ve en el historial; vacío vuelve al número y proyecto. */
+		rename: defineAction({
+			accept: 'form',
+			input: z.object({ id, title: text }),
+			handler: ({ id, title }, { locals }) =>
+				change(locals, (panel) => {
+					const row = panel.proformas.find((p) => p.id === id);
+					if (row) row.title = title;
+				}),
 		}),
 		setStatus: defineAction({
 			accept: 'form',

@@ -73,7 +73,7 @@ const years = [...new Set(entries.map((e) => e.date.slice(0, 4)))].map((year) =>
 				<form id="filtros" role="search" class="mt-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_13rem_11rem]">
 					<div class="relative">
 						<Search size={18} aria-hidden="true" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-						<input type="search" name="q" value={query} aria-label="Buscar" placeholder="Cliente, proyecto, número o año" class="input h-11 py-0 pl-10" />
+						<input type="search" name="q" value={query} aria-label="Buscar" placeholder="Nombre, cliente, proyecto, número o año" class="input h-11 py-0 pl-10" />
 					</div>
 					<select name="cliente" aria-label="Cliente" class="input h-11 py-0">
 						<option value="">Todos los clientes</option>

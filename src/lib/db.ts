@@ -49,6 +49,8 @@ export interface ProformaRow {
 	client_id: number | null;
 	system_id: number | null;
 	project: string;
+	/** El nombre que le pusiste para el historial; sin él se ven su número y proyecto. */
+	title?: string;
 	date: string;
 	valid_until: string;
 	currency: string;

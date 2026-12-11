@@ -4,9 +4,10 @@ import ArrowLeft from '@lucide/astro/icons/arrow-left';
 import Download from '@lucide/astro/icons/download';
 import ExternalLink from '@lucide/astro/icons/external-link';
 import ConfirmDelete from '../../components/ConfirmDelete.astro';
+import Field from '../../components/Field.astro';
 import SelectField from '../../components/SelectField.astro';
 import Panel from '../../layouts/Panel.astro';
-import { getProforma, listClients, listSystems, observationsOf, versionsOf } from '../../lib/data';
+import { getProforma, listClients, listSystems, observationsOf, originalTitle, versionsOf } from '../../lib/data';
 import { dateLong, localDate, money } from '../../lib/format';
 import { STATUSES, STATUS_LABEL } from '../../lib/status';
 
@@ -21,8 +22,9 @@ if (removed && !removed.error) {
 }
 const changed = Astro.getActionResult(actions.proformas.setStatus);
 if (changed && !changed.error) return Astro.redirect(here);
+const renamed = Astro.getActionResult(actions.proformas.rename);
 const linked = Astro.getActionResult(actions.proformas.link);
-if (linked && !linked.error) {
+if ((linked && !linked.error) || (renamed && !renamed.error)) {
 	notify('Cambios guardados.');
 	return Astro.redirect(here);
 }
@@ -41,7 +43,7 @@ const facts = [
 	['Pagado', money(p.paid, p.currency)],
 	['Saldo', money(p.total - p.paid, p.currency)],
 ].filter(([, value]) => value);
-const error = [removed, changed, linked].find((r) => r?.error)?.error?.message;
+const error = [removed, changed, renamed, linked].find((r) => r?.error)?.error?.message;
 ---
 
 <Panel title={p.number} error={error}>
@@ -78,6 +80,18 @@ const error = [removed, changed, linked].find((r) => r?.error)?.error?.message;
 					}
 				</dl>
 			</section>
+
+			<form method="POST" action={actions.proformas.rename} class="space-y-3">
+				<input type="hidden" name="id" value={p.id} />
+				<Field
+					label="Nombre en el historial"
+					name="title"
+					value={p.title}
+					placeholder={originalTitle(p)}
+					hint="Si lo dejas vacío, se ven su número y proyecto."
+				/>
+				<button class="btn">Guardar nombre</button>
+			</form>
 
 			{
 				observations.length > 0 && (
