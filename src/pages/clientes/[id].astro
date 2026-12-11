@@ -12,6 +12,7 @@ import { billed, getClient, history, listSystems, owed, proformasOfClient } from
 import { formValues } from '../../lib/form';
 import { plural, sum } from '../../lib/format';
 
+const { panel } = Astro.locals;
 const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
 
 const saved = Astro.getActionResult(actions.clients.save);
@@ -26,12 +27,12 @@ if (removed && !removed.error) {
 }
 
 const isNew = Astro.params.id === 'nuevo';
-const client = isNew ? null : getClient(Number(Astro.params.id));
+const client = isNew ? null : getClient(panel, Number(Astro.params.id));
 if (!isNew && !client) return new Response(null, { status: 404 });
 
-const proformas = client ? proformasOfClient(client.id) : [];
-const entries = client ? history().filter((e) => e.client_id === client.id) : [];
-const systems = client ? listSystems().filter((s) => s.client_id === client.id) : [];
+const proformas = client ? proformasOfClient(panel, client.id) : [];
+const entries = client ? history(panel).filter((e) => e.client_id === client.id) : [];
+const systems = client ? listSystems(panel).filter((s) => s.client_id === client.id) : [];
 const fields = isInputError(saved?.error) ? saved.error.fields : {};
 const error = saved?.error && !isInputError(saved.error) ? saved.error.message : removed?.error?.message;
 const value = await formValues(Astro.request, !!saved?.error, client ?? {});

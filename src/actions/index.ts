@@ -1,12 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { env } from 'cloudflare:workers';
 import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
-import { DOC_DIR, LOGO_DIR, PDF_DIR, all, get, run, saveSettings, transaction } from '../lib/db';
-import { DOC_TYPES, KINDS, extOf, joinDate, knownDocument, saveDocument } from '../lib/documents';
+import { change, deleteFile, fileKey, logoKey } from '../lib/db';
+import { DOC_TYPES, KINDS, extOf, joinDate, knownDocument } from '../lib/documents';
 import { dateLong, plural } from '../lib/format';
-import { MAX_PDF, findOrCreateClient, importPdf, shaOf, syncFolders, syncMessage } from '../lib/import';
+import { findOrCreateClient, importFolder, importProforma } from '../lib/import';
 import { LOGO_TYPES } from '../lib/logo';
 import { readProforma } from '../lib/pdf';
 import { STATUSES } from '../lib/status';
@@ -24,107 +22,101 @@ const url = text
 	.transform((v) => (v && !/^[a-z][a-z\d+.-]*:\/\//i.test(v) ? `https://${v}` : v))
 	.refine((v) => !v || (/^https?:\/\//i.test(v) && URL.canParse(v)), 'Escribe una dirección web válida.');
 
+// Un archivo que el navegador ya subió (o va a subir) a /archivos/subir.
+const sha = z.string().regex(/^[0-9a-f]{64}$/);
+const uploaded = z.object({ sha, name: z.string(), meta: z.string() });
+const isStored = async (sha256: string, name: string) => !!(await env.ARCHIVOS.head(fileKey(sha256, extOf(name))));
+
 async function saveLogo(file: File) {
 	const ext = LOGO_TYPES[file.type];
 	if (!ext) throw bad('El logo debe ser PNG, JPG, WebP, SVG, GIF o AVIF.');
 	if (file.size > 5 * 1024 * 1024) throw bad('El logo pesa más de 5 MB.');
-	const name = `${randomUUID()}.${ext}`;
-	writeFileSync(join(LOGO_DIR, name), new Uint8Array(await file.arrayBuffer()));
+	const name = `${crypto.randomUUID()}.${ext}`;
+	await env.ARCHIVOS.put(logoKey(name), await file.arrayBuffer());
 	return name;
 }
 
-function deleteLogo(name: string) {
-	if (name) rmSync(join(LOGO_DIR, name), { force: true });
+async function deleteLogo(name: string) {
+	if (name) await env.ARCHIVOS.delete(logoKey(name));
 }
-
-const logoOf = (systemId: number) =>
-	get<{ logo: string }>('SELECT logo FROM systems WHERE id = ?', systemId)?.logo ?? '';
-
-const bytesOf = async (file: File) => new Uint8Array(await file.arrayBuffer());
 
 export const server = {
 	documents: {
-		/** Antes de subir: qué archivos se reconocen solos y cuáles necesitan fecha. */
+		/** Antes de subir: qué archivos se reconocen solos. Los demás (null) necesitan fecha. */
 		inspect: defineAction({
-			accept: 'form',
-			input: z.object({ files: z.array(z.instanceof(File)) }),
-			handler: ({ files }) =>
-				Promise.all(
-					files.map(async (file): Promise<{ known: string | null; error?: string }> => {
-						const ext = extOf(file.name);
-						if (!DOC_TYPES[ext]) return { known: null, error: 'Solo se admiten PDF y Word.' };
-						if (file.size > MAX_PDF) return { known: null, error: 'Pesa más de 20 MB.' };
-						const bytes = await bytesOf(file);
-						const before = knownDocument(shaOf(bytes));
-						if (before) return { known: `Ya está guardado como «${before.title}».` };
-						if (ext !== 'pdf') return { known: null };
-						try {
-							const p = await readProforma(bytes);
-							return { known: `${p.number}${p.client.name && ` de ${p.client.name}`}, ${dateLong(p.date)}. La fecha y los datos se leen del PDF.` };
-						} catch {
-							return { known: null };
-						}
-					}),
-				),
+			input: z.array(uploaded),
+			handler: (files, { locals }) =>
+				files.map((file) => {
+					const before = knownDocument(locals.panel, file.sha);
+					if (before) return `Ya está guardado como «${before.title}».`;
+					const p = readProforma(file.meta);
+					return p && `${p.number}${p.client.name && ` de ${p.client.name}`}, ${dateLong(p.date)}. La fecha y los datos se leen del PDF.`;
+				}),
 		}),
-		/** Cada lista trae un valor por archivo, en el mismo orden. */
+		/** Anota los archivos que el navegador acaba de subir. Cada lista trae un valor por archivo, en el mismo orden. */
 		upload: defineAction({
 			accept: 'form',
 			input: z.object({
 				client: text,
-				files: z.array(z.instanceof(File)),
+				sha: z.array(sha),
+				name: z.array(z.string()),
+				meta: z.array(z.string()),
 				kind: z.array(z.enum(KINDS)),
 				title: z.array(z.string()),
 				year: z.array(z.string()),
 				month: z.array(z.string()),
 				day: z.array(z.string()),
 			}),
-			handler: async (input) => {
-				const done = { nueva: 0, actualizada: 0, repetida: 0 };
-				const errors: string[] = [];
-				let date = '';
-				for (const [i, file] of input.files.entries()) {
-					if (!file.size) continue;
-					try {
-						const ext = extOf(file.name);
-						if (!DOC_TYPES[ext]) throw new Error('solo se admiten PDF y Word.');
-						if (file.size > MAX_PDF) throw new Error('pesa más de 20 MB.');
-						const bytes = await bytesOf(file);
-						// Las proformas del generador traen sus datos; lo demás se guarda como documento.
-						const imported = ext === 'pdf' ? await importPdf(bytes, file.name).catch(() => null) : null;
-						if (imported) {
-							done[imported.result]++;
-							date = imported.date;
-							continue;
+			handler: async (input, { locals }) => {
+				const stored = await Promise.all(input.sha.map((sha, i) => isStored(sha, input.name[i] ?? '')));
+				return change(locals, (panel) => {
+					const done = { nueva: 0, actualizada: 0, repetida: 0 };
+					const errors: string[] = [];
+					let date = '';
+					for (const [i, sha] of input.sha.entries()) {
+						const name = input.name[i] ?? '';
+						try {
+							if (!DOC_TYPES[extOf(name)]) throw new Error('solo se admiten PDF y Word.');
+							if (!stored[i]) throw new Error('no se terminó de subir.');
+							// Las proformas del generador traen sus datos; lo demás se guarda como documento.
+							const imported = importProforma(panel, { sha, name, meta: input.meta[i] ?? '' });
+							if (imported) {
+								done[imported.result]++;
+								date = imported.date;
+								continue;
+							}
+							const before = knownDocument(panel, sha);
+							if (before) {
+								done.repetida++;
+								date = before.date;
+								continue;
+							}
+							const docDate = joinDate(input.year[i] ?? '', input.month[i] ?? '', input.day[i] ?? '');
+							panel.documents.push({
+								id: panel.nextId++,
+								client_id: findOrCreateClient(panel, input.client),
+								kind: input.kind[i] ?? 'otro',
+								title: input.title[i]?.trim() || name.replace(/\.[^.]+$/, ''),
+								date: docDate,
+								sha256: sha,
+								ext: extOf(name),
+								name,
+							});
+							done.nueva++;
+							date = docDate;
+						} catch (cause) {
+							errors.push(`${name}: ${(cause as Error).message}`);
 						}
-						const before = knownDocument(shaOf(bytes));
-						if (before) {
-							done.repetida++;
-							date = before.date;
-							continue;
-						}
-						const docDate = joinDate(input.year[i] ?? '', input.month[i] ?? '', input.day[i] ?? '');
-						saveDocument(bytes, {
-							name: file.name,
-							title: input.title[i]?.trim() ?? '',
-							kind: input.kind[i] ?? 'otro',
-							date: docDate,
-							clientId: findOrCreateClient(input.client),
-						});
-						done.nueva++;
-						date = docDate;
-					} catch (cause) {
-						errors.push(`${file.name}: ${cause instanceof Error ? cause.message : 'no se pudo guardar.'}`);
 					}
-				}
-				if (!date) throw bad(errors.join(' ') || 'Elige al menos un archivo.');
-				const message = [
-					done.nueva && `${plural(done.nueva, 'documento guardado', 'documentos guardados')}.`,
-					done.actualizada && `${plural(done.actualizada, 'proforma actualizada', 'proformas actualizadas')}.`,
-					done.repetida && `${plural(done.repetida, 'ya estaba', 'ya estaban')} en el panel.`,
-					...errors,
-				];
-				return { date, message: message.filter(Boolean).join(' ') };
+					if (!date) throw bad(errors.join(' ') || 'Elige al menos un archivo.');
+					const message = [
+						done.nueva && `${plural(done.nueva, 'documento guardado', 'documentos guardados')}.`,
+						done.actualizada && `${plural(done.actualizada, 'proforma actualizada', 'proformas actualizadas')}.`,
+						done.repetida && `${plural(done.repetida, 'ya estaba', 'ya estaban')} en el panel.`,
+						...errors,
+					];
+					return { date, message: message.filter(Boolean).join(' ') };
+				});
 			},
 		}),
 		save: defineAction({
@@ -138,54 +130,73 @@ export const server = {
 				month: text,
 				day: text,
 			}),
-			handler: (d) => {
+			handler: ({ id, year, month, day, ...fields }, { locals }) => {
 				let date: string;
 				try {
-					date = joinDate(d.year, d.month, d.day);
+					date = joinDate(year, month, day);
 				} catch (cause) {
 					throw bad(`Revisa la fecha: ${(cause as Error).message}`);
 				}
-				run('UPDATE documents SET title = ?, kind = ?, client_id = ?, date = ? WHERE id = ?', d.title, d.kind, d.client_id, date, d.id);
+				return change(locals, (panel) => {
+					const doc = panel.documents.find((d) => d.id === id);
+					if (doc) Object.assign(doc, fields, { date });
+				});
 			},
 		}),
 		remove: defineAction({
 			accept: 'form',
 			input: z.object({ id }),
-			handler: ({ id }) => {
-				const file = get<{ sha256: string; ext: string }>('SELECT sha256, ext FROM documents WHERE id = ?', id);
-				run('DELETE FROM documents WHERE id = ?', id);
-				if (file) rmSync(join(DOC_DIR, `${file.sha256}.${file.ext}`), { force: true });
+			handler: async ({ id }, { locals }) => {
+				const doc = await change(locals, (panel) => {
+					const doc = panel.documents.find((d) => d.id === id);
+					panel.documents = panel.documents.filter((d) => d !== doc);
+					return doc;
+				});
+				if (doc) await deleteFile(locals.panel, doc.sha256, doc.ext);
 			},
 		}),
 	},
 
 	proformas: {
-		/** Busca PDF nuevos o editados en tus carpetas. */
+		/** Trae los PDF nuevos o editados que el navegador encontró en tu carpeta y ya subió. */
 		sync: defineAction({
-			accept: 'form',
-			handler: async () => ({ changes: syncMessage(await syncFolders()) }),
+			input: z.array(uploaded).max(50),
+			handler: async (files, { locals }) => {
+				const stored = await Promise.all(files.map((f) => isStored(f.sha, f.name)));
+				if (stored.includes(false)) throw bad('Un archivo no se terminó de subir.');
+				return { changes: await change(locals, (panel) => importFolder(panel, files)) };
+			},
 		}),
 		setStatus: defineAction({
 			accept: 'form',
 			input: z.object({ id, status: z.enum(STATUSES) }),
-			handler: ({ id, status }) => {
-				run('UPDATE proformas SET status = ? WHERE id = ?', status, id);
-			},
+			handler: ({ id, status }, { locals }) =>
+				change(locals, (panel) => {
+					const row = panel.proformas.find((p) => p.id === id);
+					if (row) row.status = status;
+				}),
 		}),
 		link: defineAction({
 			accept: 'form',
 			input: z.object({ id, client_id: id.nullable(), system_id: id.nullable() }),
-			handler: (p) => {
-				run('UPDATE proformas SET client_id = ?, system_id = ? WHERE id = ?', p.client_id, p.system_id, p.id);
-			},
+			handler: ({ id, ...links }, { locals }) =>
+				change(locals, (panel) => {
+					const row = panel.proformas.find((p) => p.id === id);
+					if (row) Object.assign(row, links);
+				}),
 		}),
 		remove: defineAction({
 			accept: 'form',
 			input: z.object({ id }),
-			handler: ({ id }) => {
-				const files = all<{ sha256: string }>('SELECT sha256 FROM versions WHERE proforma_id = ?', id);
-				run('DELETE FROM proformas WHERE id = ?', id);
-				for (const { sha256 } of files) rmSync(join(PDF_DIR, `${sha256}.pdf`), { force: true });
+			handler: async ({ id }, { locals }) => {
+				const files = await change(locals, (panel) => {
+					const row = panel.proformas.find((p) => p.id === id);
+					panel.proformas = panel.proformas.filter((p) => p !== row);
+					const shas = row?.versions.map((v) => v.sha256) ?? [];
+					panel.removed.push(...shas);
+					return shas;
+				});
+				for (const sha of files) await deleteFile(locals.panel, sha, 'pdf');
 			},
 		}),
 	},
@@ -202,26 +213,28 @@ export const server = {
 				address: text,
 				notes: text,
 			}),
-			handler: (c) => {
-				const values = [c.name, c.contact, c.email, c.phone, c.address, c.notes];
-				if (!c.id) {
-					return {
-						id: run('INSERT INTO clients (name, contact, email, phone, address, notes) VALUES (?, ?, ?, ?, ?, ?)', ...values),
-					};
-				}
-				run(
-					'UPDATE clients SET name = ?, contact = ?, email = ?, phone = ?, address = ?, notes = ? WHERE id = ?',
-					...values, c.id,
-				);
-				return { id: c.id };
-			},
+			handler: ({ id, ...fields }, { locals }) =>
+				change(locals, (panel) => {
+					if (!id) {
+						const created = panel.nextId++;
+						panel.clients.push({ id: created, ...fields });
+						return { id: created };
+					}
+					const client = panel.clients.find((c) => c.id === id);
+					if (client) Object.assign(client, fields);
+					return { id };
+				}),
 		}),
 		remove: defineAction({
 			accept: 'form',
 			input: z.object({ id }),
-			handler: ({ id }) => {
-				run('DELETE FROM clients WHERE id = ?', id);
-			},
+			handler: ({ id }, { locals }) =>
+				change(locals, (panel) => {
+					panel.clients = panel.clients.filter((c) => c.id !== id);
+					for (const row of [...panel.systems, ...panel.proformas, ...panel.documents]) {
+						if (row.client_id === id) row.client_id = null;
+					}
+				}),
 		}),
 	},
 
@@ -237,43 +250,46 @@ export const server = {
 				logo: z.instanceof(File).optional(),
 				remove_logo: z.boolean(),
 			}),
-			handler: async (s) => {
-				const before = s.id ? logoOf(s.id) : '';
-				const uploaded = s.logo?.size ? await saveLogo(s.logo) : '';
-				const logo = uploaded || (s.remove_logo ? '' : before);
-				const values = [s.name, s.url, s.notes, s.client_id, logo];
-				let systemId = s.id;
-				if (systemId) {
-					run('UPDATE systems SET name = ?, url = ?, notes = ?, client_id = ?, logo = ? WHERE id = ?', ...values, systemId);
-				} else {
-					systemId = run('INSERT INTO systems (name, url, notes, client_id, logo) VALUES (?, ?, ?, ?, ?)', ...values);
-				}
-				if (logo !== before) deleteLogo(before);
-				return { id: systemId };
+			handler: async ({ id, logo, remove_logo, ...fields }, { locals }) => {
+				const added = logo?.size ? await saveLogo(logo) : '';
+				const saved = await change(locals, (panel) => {
+					let system = panel.systems.find((s) => s.id === id);
+					if (!system) {
+						system = { id: panel.nextId++, logo: '', ...fields };
+						panel.systems.push(system);
+					}
+					const before = system.logo;
+					Object.assign(system, fields, { logo: added || (remove_logo ? '' : before) });
+					return { id: system.id, unused: system.logo === before ? '' : before };
+				});
+				await deleteLogo(saved.unused);
+				return { id: saved.id };
 			},
 		}),
 		/** Crea el sistema a partir del nombre de proyecto de tus proformas. */
 		fromProject: defineAction({
 			accept: 'form',
 			input: z.object({ project: required('Falta el proyecto.') }),
-			handler: ({ project }) =>
-				transaction(() => {
-					const owner = get<{ id: number | null }>(
-						'SELECT MAX(client_id) AS id FROM proformas WHERE lower(project) = lower(?)',
-						project,
-					);
-					const systemId = run('INSERT INTO systems (name, client_id) VALUES (?, ?)', project, owner?.id ?? null);
-					run('UPDATE proformas SET system_id = ? WHERE system_id IS NULL AND lower(project) = lower(?)', systemId, project);
-					return { id: systemId };
+			handler: ({ project }, { locals }) =>
+				change(locals, (panel) => {
+					const own = panel.proformas.filter((p) => p.project.toLowerCase() === project.toLowerCase());
+					const id = panel.nextId++;
+					panel.systems.push({ id, name: project, url: '', notes: '', logo: '', client_id: own.find((p) => p.client_id)?.client_id ?? null });
+					for (const p of own) p.system_id ??= id;
+					return { id };
 				}),
 		}),
 		remove: defineAction({
 			accept: 'form',
 			input: z.object({ id }),
-			handler: ({ id }) => {
-				const logo = logoOf(id);
-				run('DELETE FROM systems WHERE id = ?', id);
-				deleteLogo(logo);
+			handler: async ({ id }, { locals }) => {
+				const logo = await change(locals, (panel) => {
+					const system = panel.systems.find((s) => s.id === id);
+					panel.systems = panel.systems.filter((s) => s !== system);
+					for (const p of panel.proformas) if (p.system_id === id) p.system_id = null;
+					return system?.logo ?? '';
+				});
+				await deleteLogo(logo);
 			},
 		}),
 	},
@@ -281,8 +297,11 @@ export const server = {
 	settings: {
 		save: defineAction({
 			accept: 'form',
-			input: z.object({ folders: text, generator: url }),
-			handler: (values) => saveSettings(values),
+			input: z.object({ generator: url }),
+			handler: (values, { locals }) =>
+				change(locals, (panel) => {
+					panel.settings = values;
+				}),
 		}),
 	},
 };

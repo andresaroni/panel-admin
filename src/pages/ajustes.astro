@@ -2,9 +2,8 @@
 import { actions, isInputError } from 'astro:actions';
 import Field from '../components/Field.astro';
 import Panel from '../layouts/Panel.astro';
-import { settings } from '../lib/db';
 import { formValues } from '../lib/form';
-import { missingFolders } from '../lib/import';
+import { isOpen } from '../lib/session';
 
 const saved = Astro.getActionResult(actions.settings.save);
 if (saved && !saved.error) {
@@ -12,24 +11,29 @@ if (saved && !saved.error) {
 	return Astro.redirect('/ajustes');
 }
 
-const value = await formValues(Astro.request, !!saved?.error, settings());
-const missing = missingFolders();
+const value = await formValues(Astro.request, !!saved?.error, Astro.locals.panel.settings);
 const fields = isInputError(saved?.error) ? saved.error.fields : {};
 const error = saved?.error && !isInputError(saved.error) ? saved.error.message : undefined;
 ---
 
 <Panel title="Ajustes" error={error}>
 	<h1 class="text-3xl font-bold sm:text-4xl">Ajustes</h1>
-	<form method="POST" action={actions.settings.save} class="mt-8 max-w-2xl space-y-6">
-		<Field
-			label="Carpetas donde guardas tus proformas"
-			name="folders"
-			type="textarea"
-			rows={4}
-			value={value('folders')}
-			hint="Una por línea; también se revisan sus subcarpetas. De ahí se copian, y se actualizan si los editas, los PDF cuyo nombre empieza con «Proforma»."
-			errors={missing.length ? [`No existe: ${missing.join(', ')}`] : undefined}
-		/>
+
+	<section aria-labelledby="carpetas" class="mt-8 max-w-2xl">
+		<h2 id="carpetas" class="text-xl font-bold">Carpetas de tus proformas</h2>
+		<p class="mt-1 text-muted">
+			Conecta la carpeta donde guardas los PDF del generador. Mientras tengas el panel abierto en esta computadora, los que
+			empiezan con «Proforma» se copian solos, y se actualizan si los editas.
+		</p>
+		<p id="sin-carpetas" hidden class="mt-4 font-medium">
+			Este navegador no puede leer carpetas. Ábrelo en Chrome o Edge en tu computadora, o usa «Subir documentos».
+		</p>
+		<ul id="lista-carpetas" class="mt-4 divide-y divide-line border-line empty:hidden border-y"></ul>
+		<p id="error-carpetas" role="alert" hidden class="mt-4 rounded-md border-2 border-ink px-4 py-3 font-semibold"></p>
+		<button type="button" id="conectar" hidden class="btn mt-4">Conectar carpeta</button>
+	</section>
+
+	<form method="POST" action={actions.settings.save} class="mt-12 max-w-2xl space-y-6">
 		<Field
 			label="Dirección del generador de proformas"
 			name="generator"
@@ -39,4 +43,71 @@ const error = saved?.error && !isInputError(saved.error) ? saved.error.message :
 		/>
 		<button class="btn btn-primary">Guardar cambios</button>
 	</form>
+
+	{
+		!isOpen() && (
+			<form method="POST" action="/salir" class="mt-12">
+				<button class="btn">Cerrar sesión</button>
+			</form>
+		)
+	}
 </Panel>
+
+<script>
+	import { leaveNotice } from '../scripts/archivos';
+	import { addFolder, canReadFolders, listFolders, removeFolder, syncFolders } from '../scripts/carpetas';
+
+	const $ = (id: string) => document.getElementById(id)!;
+	const connect = $('conectar') as HTMLButtonElement;
+
+	async function show() {
+		const folders = await listFolders();
+		$('lista-carpetas').replaceChildren(
+			...folders.map(({ id, handle }) => {
+				const item = document.createElement('li');
+				item.className = 'flex min-h-12 items-center justify-between gap-4';
+				const name = document.createElement('span');
+				name.className = 'min-w-0 font-medium break-words';
+				name.textContent = handle.name;
+				const remove = document.createElement('button');
+				remove.className = 'underline underline-offset-4';
+				remove.textContent = 'Quitar';
+				remove.ariaLabel = `Quitar ${handle.name}`;
+				remove.addEventListener('click', async () => {
+					await removeFolder(id);
+					show();
+				});
+				item.append(name, remove);
+				return item;
+			}),
+		);
+	}
+
+	$('sin-carpetas').hidden = canReadFolders;
+	connect.hidden = !canReadFolders;
+	if (canReadFolders) show();
+
+	connect.addEventListener('click', async () => {
+		let handle: FileSystemDirectoryHandle;
+		try {
+			handle = await window.showDirectoryPicker!({ id: 'proformas', mode: 'read' });
+		} catch {
+			return; // Se cerró sin elegir.
+		}
+		for (const { id, handle: known } of await listFolders()) if (await known.isSameEntry(handle)) await removeFolder(id);
+		await addFolder(handle);
+		await show();
+		connect.disabled = true;
+		connect.textContent = 'Buscando proformas…';
+		try {
+			const { changes } = await syncFolders(true);
+			leaveNotice(changes || 'Carpeta conectada. No tiene proformas nuevas.');
+			location.href = changes ? '/proformas' : '/ajustes';
+		} catch {
+			$('error-carpetas').textContent = 'La carpeta quedó conectada, pero no se pudieron copiar sus proformas. Revisa tu conexión y usa «Actualizar» en Proformas.';
+			$('error-carpetas').hidden = false;
+			connect.disabled = false;
+			connect.textContent = 'Conectar carpeta';
+		}
+	});
+</script>

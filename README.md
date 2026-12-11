@@ -11,16 +11,23 @@ pnpm astro dev --background   # http://localhost:4400
 pnpm astro dev stop
 ```
 
-Al abrir una página se buscan PDF nuevos (`Proforma*.pdf`) en las carpetas de **Ajustes**,
-al principio Escritorio y Descargas, y en sus subcarpetas. Si editas un PDF, se actualiza. Los contratos, los Word y las proformas antiguas se suben
-desde **Proformas** indicando su fecha (basta el año).
+En esta computadora el panel usa una copia local de R2 (`.wrangler/`) y no pide contraseña.
 
-El panel no pide contraseña: está pensado para usarse solo en esta computadora.
+Los PDF del generador llegan solos desde la carpeta que conectes en **Ajustes** (Chrome o Edge).
+Los contratos, los Word y las proformas antiguas se suben desde **Proformas** indicando su fecha (basta el año).
+
+## Cloudflare
+
+Cada `git push` a `main` publica el panel (compilar: `pnpm run build`, implementar: `npx wrangler deploy`).
+Hace falta una sola vez:
+
+1. Un bucket de R2 llamado `panel-admin`.
+2. En el Worker, un secreto `PANEL_CLAVE` con la contraseña del panel (12 caracteres o más). Sin él nadie puede entrar.
 
 ## Tus datos
 
-Todo queda en `data/`, que no se sube a git: `panel.db` (SQLite), `pdf/`, `documentos/` y `logos/`.
-Para respaldar el panel, detenlo y copia esa carpeta. Se puede cambiar de lugar con `PANEL_DATA_DIR`.
+Todo está en el bucket: `panel.json` (clientes, sistemas y proformas), `archivos/` (PDF y Word) y `logos/`.
+Antes del primer cambio de cada día se guarda una copia en `respaldos/`; para volver atrás, súbela como `panel.json`.
 
 ## Dónde está cada cosa
 
@@ -28,8 +35,11 @@ Para respaldar el panel, detenlo y copia esa carpeta. Se puede cambiar de lugar 
 | --- | --- |
 | `src/pages/` | Proformas, sistemas, clientes y ajustes |
 | `src/actions/index.ts` | Todo lo que guarda o elimina |
-| `src/lib/pdf.ts` | Lee los datos que el generador guarda en el PDF |
+| `src/lib/db.ts` | Lee y guarda los datos en R2 |
+| `src/lib/session.ts` | Contraseña y sesión |
+| `src/lib/pdf.ts` | Interpreta los datos que el generador guarda en el PDF |
 | `src/lib/documents.ts` | Contratos y archivos subidos a mano |
-| `src/lib/import.ts` | Trae los PDF y evita repetidos |
+| `src/lib/import.ts` | Registra los PDF y evita repetidos |
+| `src/scripts/` | En el navegador: leer PDF, subirlos y revisar tu carpeta |
 | `src/lib/data.ts` | Consultas |
 | `src/styles/global.css` | Colores y estilos base (Tailwind) |

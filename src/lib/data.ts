@@ -1,88 +1,47 @@
-import { all, get } from './db';
+import type { Client, DocRow, Panel, ProformaRow, SystemRow } from './db';
 import { DOC_TYPES, KIND_LABEL, type Kind } from './documents';
 import { keyOf } from './import';
-import type { Status } from './status';
 
-export interface Client {
-	id: number;
-	name: string;
-	contact: string;
-	email: string;
-	phone: string;
-	address: string;
-	notes: string;
-}
+export type { Client };
+/** Con el nombre de su cliente. */
+export type System = SystemRow & { client: string | null };
+export type Proforma = ProformaRow & { client: string };
+export type Doc = DocRow & { client: string | null };
 
-export interface System {
-	id: number;
-	name: string;
-	url: string;
-	notes: string;
-	logo: string;
-	client_id: number | null;
-	client: string | null;
-}
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'es');
+const newestFirst = (a: ProformaRow, b: ProformaRow) => b.date.localeCompare(a.date) || b.id - a.id;
 
-export interface Proforma {
-	id: number;
-	number: string;
-	client: string;
-	client_id: number | null;
-	system_id: number | null;
-	project: string;
-	date: string;
-	valid_until: string;
-	currency: string;
-	total: number;
-	paid: number;
-	status: Status;
-	/** Observaciones internas, una por línea. */
-	notes: string | null;
-}
+export const getClient = (panel: Panel, id: number | null) => panel.clients.find((c) => c.id === id);
+export const listClients = (panel: Panel) => [...panel.clients].sort(byName);
 
-export interface Doc {
-	id: number;
-	client_id: number | null;
-	client: string | null;
-	kind: Kind;
-	title: string;
-	date: string;
-	ext: string;
-	name: string;
-}
+const withClient = <T extends { client_id: number | null }>(panel: Panel, row: T) => ({
+	...row,
+	client: getClient(panel, row.client_id)?.name ?? null,
+});
 
-export interface Version {
-	id: number;
-	name: string;
-	generated_at: string;
-}
+export const listSystems = (panel: Panel): System[] => panel.systems.map((s) => withClient(panel, s)).sort(byName);
+export const getSystem = (panel: Panel, id: number) => listSystems(panel).find((s) => s.id === id);
 
-const PROFORMA = `
-	SELECT p.id, p.number, p.client_id, p.system_id, p.project, p.date, p.valid_until, p.currency, p.total, p.status, p.notes,
-		CASE p.status WHEN 'pagada' THEN p.total ELSE p.paid END AS paid,
-		COALESCE(c.name, NULLIF(p.pdf_client, ''), 'Sin cliente') AS client
-	FROM proformas p LEFT JOIN clients c ON c.id = p.client_id`;
+/** De la más reciente a la más antigua. */
+export const listProformas = (panel: Panel): Proforma[] =>
+	[...panel.proformas].sort(newestFirst).map((row) => {
+		const p = withClient(panel, row);
+		return {
+			...p,
+			client: p.client ?? (p.pdf_client || 'Sin cliente'),
+			// Una proforma pagada está pagada entera, diga lo que diga el PDF.
+			paid: p.status === 'pagada' ? p.total : p.paid,
+		};
+	});
+export const getProforma = (panel: Panel, id: number) => listProformas(panel).find((p) => p.id === id);
+/** Las de un mes, «2026-10», desde el día 1. */
+export const proformasOfMonth = (panel: Panel, month: string) =>
+	listProformas(panel).filter((p) => p.date.startsWith(month)).reverse();
+export const proformasOfClient = (panel: Panel, id: number) => listProformas(panel).filter((p) => p.client_id === id);
+export const proformasOfSystem = (panel: Panel, id: number) => listProformas(panel).filter((p) => p.system_id === id);
 
-const SYSTEM = 'SELECT s.*, c.name AS client FROM systems s LEFT JOIN clients c ON c.id = s.client_id';
-
-export const listClients = () => all<Client>('SELECT * FROM clients ORDER BY name COLLATE NOCASE');
-export const getClient = (id: number) => get<Client>('SELECT * FROM clients WHERE id = ?', id);
-
-export const listSystems = () => all<System>(`${SYSTEM} ORDER BY s.name COLLATE NOCASE`);
-export const getSystem = (id: number) => get<System>(`${SYSTEM} WHERE s.id = ?`, id);
-
-export const listProformas = () => all<Proforma>(`${PROFORMA} ORDER BY p.date DESC, p.id DESC`);
-export const getProforma = (id: number) => get<Proforma>(`${PROFORMA} WHERE p.id = ?`, id);
-/** Las de un mes, «2026-10». */
-export const proformasOfMonth = (month: string) =>
-	all<Proforma>(`${PROFORMA} WHERE substr(p.date, 1, 7) = ? ORDER BY p.date, p.id`, month);
-export const proformasOfClient = (id: number) =>
-	all<Proforma>(`${PROFORMA} WHERE p.client_id = ? ORDER BY p.date DESC, p.id DESC`, id);
-export const proformasOfSystem = (id: number) =>
-	all<Proforma>(`${PROFORMA} WHERE p.system_id = ? ORDER BY p.date DESC, p.id DESC`, id);
-
-const DOC = 'SELECT d.*, c.name AS client FROM documents d LEFT JOIN clients c ON c.id = d.client_id';
-export const getDocument = (id: number) => get<Doc>(`${DOC} WHERE d.id = ?`, id);
+const listDocuments = (panel: Panel): Doc[] => panel.documents.map((d) => withClient(panel, d)).reverse();
+export const getDocument = (panel: Panel, id: number) => listDocuments(panel).find((d) => d.id === id);
 
 /** Un renglón del historial: una proforma del generador o un documento subido. */
 export interface Entry {
@@ -98,8 +57,8 @@ export interface Entry {
 }
 
 /** Todo lo guardado, de lo más reciente a lo más antiguo. */
-export function history(): Entry[] {
-	const fromGenerator = listProformas().map(
+export function history(panel: Panel): Entry[] {
+	const fromGenerator = listProformas(panel).map(
 		(p): Entry => ({
 			href: `/proformas/${p.id}`,
 			kind: 'proforma',
@@ -110,7 +69,7 @@ export function history(): Entry[] {
 			proforma: p,
 		}),
 	);
-	const uploaded = all<Doc>(`${DOC} ORDER BY d.id DESC`).map(
+	const uploaded = listDocuments(panel).map(
 		(d): Entry => ({
 			href: `/proformas/documento/${d.id}`,
 			kind: d.kind,
@@ -131,34 +90,36 @@ export function matches(entry: Entry, text: string) {
 }
 
 /** Una observación por línea, sin la numeración o viñeta que traiga escrita. */
-export const observationsOf = (notes: string | null) =>
-	(notes ?? '')
+export const observationsOf = (notes: string) =>
+	notes
 		.split('\n')
 		.map((line) => line.replace(/^\s*(?:[-•*]|\d{1,2}[.)])\s+/, '').trim())
 		.filter(Boolean);
 
 /** Cuántas hay en cada mes: { '2026-10': 3 }, del más antiguo al más reciente. */
-export const monthCounts = () =>
-	Object.fromEntries(
-		all<{ month: string; n: number }>(
-			'SELECT substr(date, 1, 7) AS month, COUNT(*) AS n FROM proformas GROUP BY 1 ORDER BY 1',
-		).map((r) => [r.month, r.n]),
-	);
+export function monthCounts(panel: Panel) {
+	const counts: Record<string, number> = {};
+	for (const p of listProformas(panel).reverse()) {
+		const month = p.date.slice(0, 7);
+		counts[month] = (counts[month] ?? 0) + 1;
+	}
+	return counts;
+}
 
 /** Los PDF de una proforma; el primero es el vigente. */
-export const versionsOf = (proformaId: number) =>
-	all<Version>(
-		'SELECT id, name, generated_at FROM versions WHERE proforma_id = ? ORDER BY generated_at DESC, id DESC',
-		proformaId,
-	);
+export const versionsOf = (p: ProformaRow) =>
+	[...p.versions].sort((a, b) => b.generated_at.localeCompare(a.generated_at) || b.id - a.id);
 
 /** Proyectos que aparecen en tus proformas y aún no están en Sistemas. */
-export const suggestedSystems = () =>
-	all<{ project: string }>(`
-		SELECT p.project FROM proformas p
-		WHERE p.project <> '' AND p.system_id IS NULL
-			AND NOT EXISTS (SELECT 1 FROM systems s WHERE lower(s.name) = lower(p.project))
-		GROUP BY lower(p.project) ORDER BY p.project`);
+export function suggestedSystems(panel: Panel) {
+	const known = new Set(panel.systems.map((s) => s.name.toLowerCase()));
+	const found = new Map<string, string>();
+	for (const p of panel.proformas) {
+		const key = p.project.toLowerCase();
+		if (key && !p.system_id && !known.has(key) && !found.has(key)) found.set(key, p.project);
+	}
+	return [...found.values()].sort((a, b) => a.localeCompare(b, 'es'));
+}
 
 /** Lo aprobado que falta cobrar. */
 export const owed = (p: Proforma) => (p.status === 'aprobada' ? p.total - p.paid : 0);

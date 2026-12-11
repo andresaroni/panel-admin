@@ -5,11 +5,12 @@ import SystemLogo from '../../components/SystemLogo.astro';
 import Panel from '../../layouts/Panel.astro';
 import { listSystems, suggestedSystems } from '../../lib/data';
 
+const { panel } = Astro.locals;
 const added = Astro.getActionResult(actions.systems.fromProject);
 if (added && !added.error) return Astro.redirect(`/sistemas/${added.data.id}`);
 
-const systems = listSystems();
-const suggestions = suggestedSystems();
+const systems = listSystems(panel);
+const suggestions = suggestedSystems(panel);
 ---
 
 <Panel title="Sistemas" error={added?.error?.message}>
@@ -45,7 +46,7 @@ const suggestions = suggestedSystems();
 				<h2 id="sugeridos" class="text-xl font-bold">Proyectos de tus proformas</h2>
 				<p class="mt-1 text-muted">Todavía no están entre tus sistemas.</p>
 				<ul class="mt-4 divide-y divide-line border-y border-line">
-					{suggestions.map(({ project }) => (
+					{suggestions.map((project) => (
 						<li class="flex items-center justify-between gap-4 py-3">
 							<span class="min-w-0 font-medium break-words">{project}</span>
 							<form method="POST" action={actions.systems.fromProject}>

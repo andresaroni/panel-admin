@@ -1,8 +1,5 @@
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { DOC_DIR, get, run } from './db';
+import type { Panel } from './db';
 import { isoOf } from './format';
-import { shaOf } from './import';
 
 export const KINDS = ['proforma', 'contrato', 'otro'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -30,23 +27,4 @@ export function joinDate(year: string, month: string, day: string) {
 	return isoOf(y, m, d);
 }
 
-export const knownDocument = (sha: string) =>
-	get<{ id: number; title: string; date: string }>('SELECT id, title, date FROM documents WHERE sha256 = ?', sha);
-
-interface NewDocument {
-	name: string;
-	title: string;
-	kind: Kind;
-	date: string;
-	clientId: number | null;
-}
-
-export function saveDocument(bytes: Uint8Array, doc: NewDocument) {
-	const sha = shaOf(bytes);
-	const ext = extOf(doc.name);
-	writeFileSync(join(DOC_DIR, `${sha}.${ext}`), bytes);
-	run(
-		'INSERT INTO documents (client_id, kind, title, date, sha256, ext, name) VALUES (?, ?, ?, ?, ?, ?, ?)',
-		doc.clientId, doc.kind, doc.title || doc.name.replace(/\.[^.]+$/, ''), doc.date, sha, ext, doc.name,
-	);
-}
+export const knownDocument = (panel: Panel, sha256: string) => panel.documents.find((d) => d.sha256 === sha256);

@@ -6,10 +6,11 @@ import Panel from '../../layouts/Panel.astro';
 import { billed, history, listClients, listProformas, listSystems, observationsOf, owed } from '../../lib/data';
 import { plural, sum } from '../../lib/format';
 
-const systems = listSystems();
-const proformas = listProformas();
-const entries = history();
-const rows = listClients().map((client) => {
+const { panel } = Astro.locals;
+const systems = listSystems(panel);
+const proformas = listProformas(panel);
+const entries = history(panel);
+const rows = listClients(panel).map((client) => {
 	const own = proformas.filter((p) => p.client_id === client.id);
 	return {
 		...client,

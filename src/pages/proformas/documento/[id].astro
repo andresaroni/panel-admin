@@ -14,6 +14,7 @@ import { KINDS, KIND_LABEL } from '../../../lib/documents';
 import { formValues } from '../../../lib/form';
 import { dateLong } from '../../../lib/format';
 
+const { panel } = Astro.locals;
 const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
 
 const removed = Astro.getActionResult(actions.documents.remove);
@@ -27,7 +28,7 @@ if (saved && !saved.error) {
 	return Astro.redirect(Astro.url.pathname);
 }
 
-const doc = getDocument(Number(Astro.params.id));
+const doc = getDocument(panel, Number(Astro.params.id));
 if (!doc) return new Response(null, { status: 404 });
 
 const file = `/archivos/documento/${doc.id}`;
@@ -74,7 +75,7 @@ const error = saved?.error && !isInputError(saved.error) ? saved.error.message :
 				<Field label="Nombre" name="title" value={value('title')} required errors={fields.title} />
 				<DateFields year={value('year')} month={value('month')} day={value('day')} />
 				<KindField value={KINDS.find((k) => k === value('kind'))} />
-				<SelectField label="Cliente" name="client_id" value={Number(value('client_id')) || null} options={listClients()} empty="Sin cliente" />
+				<SelectField label="Cliente" name="client_id" value={Number(value('client_id')) || null} options={listClients(panel)} empty="Sin cliente" />
 				<button class="btn btn-primary">Guardar cambios</button>
 			</form>
 			<ConfirmDelete

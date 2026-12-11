@@ -8,8 +8,9 @@ import Panel from '../../layouts/Panel.astro';
 import { billed, monthCounts, owed, proformasOfMonth } from '../../lib/data';
 import { MONTHS, capital, dayMonth, isoOf, localDate, plural, sum } from '../../lib/format';
 
+const { panel } = Astro.locals;
 const params = Astro.url.searchParams;
-const counts = monthCounts();
+const counts = monthCounts(panel);
 
 // Sin mes elegido: el actual o, si está vacío, el último que tenga proformas.
 const current = localDate().slice(0, 7);
@@ -17,7 +18,7 @@ const asked = params.get('mes') ?? '';
 const key = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : counts[current] ? current : (Object.keys(counts).at(-1) ?? current);
 const [year, month] = key.split('-').map(Number);
 
-const all = proformasOfMonth(key);
+const all = proformasOfMonth(panel, key);
 const day = Number(params.get('dia'));
 const date = day ? isoOf(year, month, day) : null;
 const selected = all.some((p) => p.date === date) ? date : null;

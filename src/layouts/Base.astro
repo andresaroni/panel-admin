@@ -1,0 +1,28 @@
+---
+import { Font } from 'astro:assets';
+import '../styles/global.css';
+
+interface Props {
+	title: string;
+	/** Clases de <body>. */
+	class?: string;
+}
+
+const { title, class: className } = Astro.props;
+const theme = Astro.cookies.get('tema')?.value;
+---
+
+<!doctype html>
+<html lang="es" data-tema={theme === 'light' || theme === 'dark' ? theme : undefined}>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<title>{title} | Mi panel</title>
+		<Font cssVariable="--font-schibsted" preload />
+	</head>
+	<body class={className}>
+		<slot />
+	</body>
+</html>

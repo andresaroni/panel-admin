@@ -23,5 +23,9 @@ pnpm-debug.log*
 # jetbrains setting folder
 .idea/
 
-# Tus clientes, proformas y logos (datos privados)
+# Copia local de Cloudflare R2 y contraseñas
+.wrangler/
+.dev.vars*
+
+# Datos del panel antes de pasar a R2 (privados)
 data/

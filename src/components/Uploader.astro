@@ -5,7 +5,8 @@ import DateFields from './DateFields.astro';
 import KindField from './KindField.astro';
 import { listClients } from '../lib/data';
 
-const clients = listClients();
+const { panel } = Astro.locals;
+const clients = listClients(panel);
 ---
 
 <button type="button" id="subir-boton" class="btn btn-primary">
@@ -21,7 +22,7 @@ const clients = listClients();
 	<form method="POST" enctype="multipart/form-data" action={`/proformas${actions.documents.upload}`}>
 		<h2 id="subir-titulo" class="text-2xl font-bold">Subir documentos</h2>
 		<p id="subir-error" role="alert" hidden class="mt-3 rounded-md border-2 border-ink px-4 py-3 font-semibold"></p>
-		<input type="file" id="subir-archivos" name="files" multiple accept=".pdf,.doc,.docx" aria-label="Archivos" class="sr-only" tabindex="-1" />
+		<input type="file" id="subir-archivos" multiple accept=".pdf,.doc,.docx" aria-label="Archivos" class="sr-only" tabindex="-1" />
 
 		<div id="subir-cliente" class="mt-5">
 			<label for="subir-cliente-nombre" class="font-medium">Cliente</label>
@@ -34,7 +35,7 @@ const clients = listClients();
 
 		<div class="mt-6 flex flex-wrap justify-end gap-3">
 			<button type="button" id="subir-cancelar" class="btn">Cancelar</button>
-			<button class="btn btn-primary">Guardar</button>
+			<button id="subir-guardar" class="btn btn-primary">Guardar</button>
 		</div>
 	</form>
 </dialog>
@@ -46,6 +47,9 @@ const clients = listClients();
 			<p data-name class="min-w-0 font-semibold break-words"></p>
 			<button type="button" data-remove class="shrink-0 underline underline-offset-4">Quitar</button>
 		</div>
+		<input type="hidden" name="sha" />
+		<input type="hidden" name="name" />
+		<input type="hidden" name="meta" />
 		<p data-known hidden class="mt-1 text-muted"></p>
 		<div data-fields class="mt-3 grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
 			<KindField />
@@ -65,6 +69,7 @@ const clients = listClients();
 
 <script>
 	import { actions } from 'astro:actions';
+	import { readFile, uploadFile } from '../scripts/archivos';
 
 	const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 	const dialog = $<HTMLDialogElement>('subir');
@@ -73,26 +78,32 @@ const clients = listClients();
 	const list = $('subir-lista');
 	const errorBox = $('subir-error');
 	const template = $<HTMLTemplateElement>('subir-fila');
-	const MAX_TOTAL = 50 * 1024 * 1024;
+	const save = $<HTMLButtonElement>('subir-guardar');
+	const MAX_FILES = 40;
+	const MAX_SIZE = 20 * 1024 * 1024;
 
-	let rows: { file: File; known: boolean; element: HTMLElement }[] = [];
+	type Read = Awaited<ReturnType<typeof readFile>>;
+	let rows: { file: File; read: Read; known: boolean; element: HTMLElement }[] = [];
 
-	/** Deja en el formulario solo los archivos que siguen en la lista. */
+	function showError(message: string) {
+		errorBox.textContent = message;
+		errorBox.hidden = !message;
+	}
+
 	function refresh() {
-		const transfer = new DataTransfer();
-		for (const row of rows) transfer.items.add(row.file);
-		input.files = transfer.files;
 		// Las proformas del generador ya traen su cliente.
 		$('subir-cliente').hidden = rows.every((row) => row.known);
+		save.disabled = !rows.length;
 		if (!rows.length) dialog.close();
 	}
 
-	function addRow(file: File, known: string | null) {
+	function addRow(file: File, read: Read, known: string | null) {
 		const element = (template.content.cloneNode(true) as DocumentFragment).firstElementChild as HTMLElement;
 		const find = <T extends HTMLElement>(selector: string) => element.querySelector<T>(selector)!;
 		const field = (name: string) => find<HTMLInputElement>(`[name="${name}"]`);
 
 		find('[data-name]').textContent = file.name;
+		for (const name of ['sha', 'name', 'meta'] as const) field(name).value = read[name];
 		if (known) {
 			// Los campos se envían vacíos para no desordenar las listas.
 			find('[data-known]').textContent = known;
@@ -107,7 +118,7 @@ const clients = listClients();
 			field('month').value = String(modified.getMonth() + 1);
 			field('day').value = String(modified.getDate());
 		}
-		const row = { file, known: !!known, element };
+		const row = { file, read, known: !!known, element };
 		find('[data-remove]').addEventListener('click', () => {
 			element.remove();
 			rows = rows.filter((r) => r !== row);
@@ -119,39 +130,59 @@ const clients = listClients();
 
 	async function review(picked: File[]) {
 		const errors: string[] = [];
-		let files = picked.filter((file) => {
-			const ok = /\.(pdf|docx?)$/i.test(file.name);
-			if (!ok) errors.push(`${file.name}: solo se admiten PDF y Word.`);
-			return ok;
+		const files = picked.filter((file) => {
+			const problem = !/\.(pdf|docx?)$/i.test(file.name) ? 'solo se admiten PDF y Word.' : file.size > MAX_SIZE ? 'pesa más de 20 MB.' : !file.size ? 'está vacío.' : '';
+			if (problem) errors.push(`${file.name}: ${problem}`);
+			return !problem;
 		});
-		if (files.reduce((total, file) => total + file.size, 0) > MAX_TOTAL) {
-			errors.push('Son más de 50 MB juntos. Súbelos por partes.');
-			files = [];
+		if (files.length > MAX_FILES) {
+			errors.push(`Son ${files.length} archivos. Súbelos en grupos de ${MAX_FILES}.`);
+			files.length = 0;
 		}
 
 		rows = [];
 		list.replaceChildren();
 		if (files.length) {
-			const body = new FormData();
-			for (const file of files) body.append('files', file);
-			const { data, error } = await actions.documents.inspect(body);
+			const reads: Read[] = [];
+			for (const file of files) reads.push(await readFile(file));
+			const { data, error } = await actions.documents.inspect(reads);
 			if (error) errors.push('No se pudieron revisar los archivos. Inténtalo de nuevo.');
-			data?.forEach((result, i) => {
-				if (result.error) errors.push(`${files[i].name}: ${result.error}`);
-				else addRow(files[i], result.known);
-			});
+			data?.forEach((known, i) => addRow(files[i], reads[i], known));
 		}
-		errorBox.textContent = errors.join(' ');
-		errorBox.hidden = !errors.length;
-		form.querySelector<HTMLButtonElement>('button:not([type])')!.disabled = !rows.length;
+		showError(errors.join(' '));
+		save.disabled = !rows.length;
 		if (!dialog.open) dialog.showModal();
 		if (rows.length) refresh();
 	}
 
+	// Primero se suben los archivos, uno por uno; luego el formulario anota sus datos.
+	form.addEventListener('submit', async (e) => {
+		e.preventDefault();
+		showError('');
+		save.disabled = true;
+		try {
+			for (const [i, { file, read }] of rows.entries()) {
+				if (!dialog.open) return; // Se canceló.
+				save.textContent = `Subiendo ${i + 1} de ${rows.length}…`;
+				await uploadFile(file, read.sha);
+			}
+			if (dialog.open) form.submit();
+		} catch (cause) {
+			showError(`No se pudo subir ${(cause as Error).message}`);
+			save.disabled = false;
+			save.textContent = 'Guardar';
+		}
+	});
+
 	$('subir-boton').addEventListener('click', () => input.click());
 	$('subir-cancelar').addEventListener('click', () => dialog.close());
-	input.addEventListener('change', () => input.files?.length && review([...input.files]));
+	input.addEventListener('change', () => {
+		const files = [...(input.files ?? [])];
+		input.value = ''; // Para poder elegir otra vez el mismo archivo.
+		if (files.length) review(files);
+	});
 	dialog.addEventListener('close', () => {
+		save.textContent = 'Guardar';
 		form.reset();
 		rows = [];
 		list.replaceChildren();

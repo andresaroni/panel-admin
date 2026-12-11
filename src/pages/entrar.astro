@@ -1,0 +1,49 @@
+---
+import { env } from 'cloudflare:workers';
+import Field from '../components/Field.astro';
+import Base from '../layouts/Base.astro';
+import { COOKIE, MIN_PASSWORD, SESSION_SECONDS, hasPassword, isOpen, isPassword, isSession, newSession } from '../lib/session';
+
+if (isOpen() || isSession(Astro.cookies.get(COOKIE)?.value)) return Astro.redirect('/proformas');
+
+const ready = hasPassword();
+let error: string | undefined;
+if (ready && Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const { success } = await env.INTENTOS.limit({ key: Astro.request.headers.get('cf-connecting-ip') ?? 'local' });
+	if (!success) error = 'Demasiados intentos. Espera un minuto y vuelve a probar.';
+	else if (isPassword(String(form.get('clave') ?? ''))) {
+		Astro.cookies.set(COOKIE, newSession(), {
+			path: '/',
+			httpOnly: true,
+			secure: import.meta.env.PROD,
+			sameSite: 'lax',
+			maxAge: SESSION_SECONDS,
+		});
+		return Astro.redirect('/proformas');
+	} else error = 'La contraseña no es correcta.';
+}
+if (!ready) Astro.response.status = 503;
+---
+
+<Base title="Entrar" class="grid min-h-dvh place-items-center p-6">
+	<main class="w-full max-w-sm">
+		<h1 class="text-4xl font-bold">Mi panel</h1>
+		{
+			ready ? (
+				<form method="POST" class="mt-8 space-y-5">
+					<Field label="Contraseña" name="clave" type="password" required errors={error ? [error] : undefined} autocomplete="current-password" />
+					<button class="btn btn-primary w-full">Entrar</button>
+				</form>
+			) : (
+				<>
+					<p class="mt-6 font-semibold">Falta la contraseña del panel.</p>
+					<p class="mt-2 text-muted">
+						En Cloudflare abre tu Worker, entra en Configuración, Variables y secretos, y agrega un secreto llamado{' '}
+						<strong class="text-ink">PANEL_CLAVE</strong> de al menos {MIN_PASSWORD} caracteres.
+					</p>
+				</>
+			)
+		}
+	</main>
+</Base>

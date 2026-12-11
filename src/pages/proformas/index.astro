@@ -11,16 +11,11 @@ import { history, matches } from '../../lib/data';
 import { KINDS } from '../../lib/documents';
 import { MONTHS, capital, plural } from '../../lib/format';
 
+const { panel } = Astro.locals;
 const upload = Astro.getActionResult(actions.documents.upload);
 if (upload && !upload.error) {
 	Astro.cookies.set('aviso', upload.data.message, { path: '/', maxAge: 30 });
 	return Astro.redirect(`/proformas#m-${upload.data.date.slice(0, 7)}`);
-}
-
-const synced = Astro.getActionResult(actions.proformas.sync);
-if (synced && !synced.error) {
-	Astro.cookies.set('aviso', synced.data.changes || 'Todo está al día.', { path: '/', maxAge: 30 });
-	return Astro.redirect('/proformas');
 }
 
 const params = Astro.url.searchParams;
@@ -29,7 +24,7 @@ const clientId = Number(params.get('cliente')) || null;
 const kind = KINDS.find((k) => k === params.get('tipo'));
 const filtered = !!(query || clientId || kind);
 
-const all = history();
+const all = history(panel);
 const entries = all.filter(
 	(e) => (!query || matches(e, query)) && (!clientId || e.client_id === clientId) && (!kind || e.kind === kind),
 );
@@ -55,17 +50,15 @@ const years = [...new Set(entries.map((e) => e.date.slice(0, 4)))].map((year) =>
 });
 ---
 
-<Panel title="Proformas" error={upload?.error?.message ?? synced?.error?.message}>
+<Panel title="Proformas" error={upload?.error?.message}>
 	<header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
 		<h1 class="text-3xl font-bold sm:text-4xl">Proformas y contratos</h1>
 		<div class="flex flex-wrap gap-3">
 			<ProformasNav />
-			<form method="POST" action={actions.proformas.sync}>
-				<button class="btn">
-					<RefreshCw size={18} aria-hidden="true" />
-					Actualizar
-				</button>
-			</form>
+			<button type="button" id="actualizar" hidden class="btn">
+				<RefreshCw size={18} aria-hidden="true" />
+				<span>Actualizar</span>
+			</button>
 			<Uploader />
 		</div>
 	</header>
@@ -125,6 +118,26 @@ const years = [...new Set(entries.map((e) => e.date.slice(0, 4)))].map((year) =>
 </Panel>
 
 <script>
+	import { leaveNotice } from '../../scripts/archivos';
+	import { canReadFolders, syncFolders } from '../../scripts/carpetas';
+
+	const button = document.querySelector<HTMLButtonElement>('#actualizar')!;
+	button.hidden = !canReadFolders;
+	button.addEventListener('click', async () => {
+		button.disabled = true;
+		button.querySelector('span')!.textContent = 'Actualizando…';
+		let page = '/proformas';
+		try {
+			const { changes, blocked, folders } = await syncFolders(true);
+			if (!folders) page = '/ajustes';
+			const denied = blocked.length ? `No se pudo leer: ${blocked.join(', ')}. Dale permiso o vuelve a conectarla en Ajustes.` : '';
+			leaveNotice(folders ? [changes, denied].filter(Boolean).join(' ') || 'Todo está al día.' : 'Conecta aquí la carpeta donde guardas tus proformas.');
+		} catch {
+			leaveNotice('No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.');
+		}
+		location.href = page;
+	});
+
 	const form = document.querySelector<HTMLFormElement>('#filtros');
 	form?.addEventListener('change', (e) => e.target instanceof HTMLSelectElement && form.requestSubmit());
 </script>

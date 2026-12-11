@@ -10,6 +10,7 @@ import { getProforma, listClients, listSystems, observationsOf, versionsOf } fro
 import { dateLong, localDate, money } from '../../lib/format';
 import { STATUSES, STATUS_LABEL } from '../../lib/status';
 
+const { panel } = Astro.locals;
 const here = Astro.url.pathname;
 const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
 
@@ -26,9 +27,9 @@ if (linked && !linked.error) {
 	return Astro.redirect(here);
 }
 
-const p = getProforma(Number(Astro.params.id));
+const p = getProforma(panel, Number(Astro.params.id));
 if (!p) return new Response(null, { status: 404 });
-const [current, ...older] = versionsOf(p.id);
+const [current, ...older] = versionsOf(p);
 const pdf = `/archivos/pdf/${current.id}`;
 const observations = observationsOf(p.notes);
 
@@ -112,8 +113,8 @@ const error = [removed, changed, linked].find((r) => r?.error)?.error?.message;
 				<h2 id="vincular" class="text-xl font-bold">Cliente y sistema</h2>
 				<form method="POST" action={actions.proformas.link} class="mt-3 space-y-4">
 					<input type="hidden" name="id" value={p.id} />
-					<SelectField label="Cliente" name="client_id" value={p.client_id} options={listClients()} empty="Sin cliente" />
-					<SelectField label="Sistema" name="system_id" value={p.system_id} options={listSystems()} empty="Sin sistema" />
+					<SelectField label="Cliente" name="client_id" value={p.client_id} options={listClients(panel)} empty="Sin cliente" />
+					<SelectField label="Sistema" name="system_id" value={p.system_id} options={listSystems(panel)} empty="Sin sistema" />
 					<button class="btn">Guardar</button>
 				</form>
 			</section>

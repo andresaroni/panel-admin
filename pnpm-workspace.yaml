@@ -1,6 +1,16 @@
+# pnpm 9, el que trae Cloudflare, exige esta lista.
+packages:
+  - .
+
+# Paquetes que pueden ejecutar su instalador; sin esto pnpm detiene la instalación en Cloudflare.
+allowBuilds:
+  esbuild: true
+  workerd: true
 minimumReleaseAgeExclude:
   - '@astrojs/internal-helpers@0.14.0'
   - '@astrojs/markdown-satteri@0.5.0'
   - '@astrojs/runtime@0.1.4'
   - '@astrojs/vite-plugin-astro@0.1.5'
   - astro@7.5.0
+# La versión de pnpm la fija packageManager en package.json; así el lockfile lo entiende también pnpm 9.
+pmOnFail: ignore

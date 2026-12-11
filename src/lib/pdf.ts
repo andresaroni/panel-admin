@@ -1,9 +1,5 @@
-import { PDFDocument } from 'pdf-lib';
 import { decimalsOf, localDate } from './format';
 import { STATUSES, type Status } from './status';
-
-/** Marca con la que el generador guarda los datos de la proforma dentro del PDF. */
-const PREFIX = 'v0-proforma-v1:';
 
 export interface PdfProforma {
 	number: string;
@@ -44,32 +40,20 @@ function totals(raw: Raw, currency: string) {
 	return { total, paid: round(Math.min(total, Math.max(0, num(raw.amountPaid)))) };
 }
 
-export async function readProforma(bytes: Uint8Array): Promise<PdfProforma> {
-	let doc: PDFDocument;
-	try {
-		doc = await PDFDocument.load(bytes, { updateMetadata: false });
-	} catch {
-		throw new Error('no se pudo leer como PDF.');
-	}
-
-	const keywords = doc.getKeywords() ?? '';
-	if (!keywords.startsWith(PREFIX)) throw new Error('no lo creó tu generador de proformas.');
-
+/** Interpreta lo que el navegador leyó del PDF (`src/scripts/archivos.ts`). Devuelve null si no es del generador. */
+export function readProforma(meta: string): PdfProforma | null {
 	let raw: Raw;
+	let created: Date;
 	try {
-		raw = JSON.parse(Buffer.from(keywords.slice(PREFIX.length), 'base64').toString('utf8'));
+		const read = JSON.parse(meta) as { raw: Raw; created: string };
+		raw = read.raw;
+		created = new Date(read.created);
 	} catch {
-		throw new Error('tiene los datos dañados.');
+		return null;
 	}
 	const number = str(raw?.proformaNumber);
-	if (!number) throw new Error('no tiene número de proforma.');
-
-	let created = new Date();
-	try {
-		created = doc.getCreationDate() ?? created;
-	} catch {
-		// Sin fecha legible se usa la de hoy.
-	}
+	if (!number) return null;
+	if (Number.isNaN(created.getTime())) created = new Date();
 
 	const currency = str(raw.currency) || 'USD';
 	const company = str(raw.clientCompany);

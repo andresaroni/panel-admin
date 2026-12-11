@@ -12,6 +12,7 @@ import { getSystem, listClients, proformasOfSystem } from '../../lib/data';
 import { formValues } from '../../lib/form';
 import { LOGO_TYPES } from '../../lib/logo';
 
+const { panel } = Astro.locals;
 const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
 
 const saved = Astro.getActionResult(actions.systems.save);
@@ -26,10 +27,10 @@ if (removed && !removed.error) {
 }
 
 const isNew = Astro.params.id === 'nuevo';
-const system = isNew ? null : getSystem(Number(Astro.params.id));
+const system = isNew ? null : getSystem(panel, Number(Astro.params.id));
 if (!isNew && !system) return new Response(null, { status: 404 });
 
-const proformas = system ? proformasOfSystem(system.id) : [];
+const proformas = system ? proformasOfSystem(panel, system.id) : [];
 const fields = isInputError(saved?.error) ? saved.error.fields : {};
 const error = saved?.error && !isInputError(saved.error) ? saved.error.message : removed?.error?.message;
 const value = await formValues(Astro.request, !!saved?.error, system ?? { client_id: Astro.url.searchParams.get('cliente') });
@@ -79,7 +80,7 @@ const value = await formValues(Astro.request, !!saved?.error, system ?? { client
 					)
 				}
 			</div>
-			<SelectField label="Cliente" name="client_id" value={Number(value('client_id')) || null} options={listClients()} empty="Sin cliente" />
+			<SelectField label="Cliente" name="client_id" value={Number(value('client_id')) || null} options={listClients(panel)} empty="Sin cliente" />
 			<Field label="Dirección web" name="url" value={value('url')} placeholder="misistema.com" errors={fields.url} />
 			<Field label="Notas" name="notes" type="textarea" value={value('notes')} />
 			<div class="flex flex-wrap gap-3">

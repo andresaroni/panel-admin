@@ -40,8 +40,10 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
 
-/** Fecha local; `toISOString()` daría el día siguiente por la noche en América. */
-export const localDate = (d = new Date()) => isoOf(d.getFullYear(), d.getMonth() + 1, d.getDate());
+// El servidor de Cloudflare está en hora universal: por la noche daría el día siguiente.
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' });
+/** Fecha en Ecuador, «2026-10-13». */
+export const localDate = (d = new Date()) => today.format(d);
 
 const parts = (iso: string) => iso.split('-').map(Number);
 
