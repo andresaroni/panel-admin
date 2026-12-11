@@ -1,0 +1,42 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import Field from '../components/Field.astro';
+import Panel from '../layouts/Panel.astro';
+import { settings } from '../lib/db';
+import { formValues } from '../lib/form';
+import { missingFolders } from '../lib/import';
+
+const saved = Astro.getActionResult(actions.settings.save);
+if (saved && !saved.error) {
+	Astro.cookies.set('aviso', 'Ajustes guardados.', { path: '/', maxAge: 30 });
+	return Astro.redirect('/ajustes');
+}
+
+const value = await formValues(Astro.request, !!saved?.error, settings());
+const missing = missingFolders();
+const fields = isInputError(saved?.error) ? saved.error.fields : {};
+const error = saved?.error && !isInputError(saved.error) ? saved.error.message : undefined;
+---
+
+<Panel title="Ajustes" error={error}>
+	<h1 class="text-3xl font-bold sm:text-4xl">Ajustes</h1>
+	<form method="POST" action={actions.settings.save} class="mt-8 max-w-2xl space-y-6">
+		<Field
+			label="Carpetas donde guardas tus proformas"
+			name="folders"
+			type="textarea"
+			rows={4}
+			value={value('folders')}
+			hint="Una por línea; también se revisan sus subcarpetas. De ahí se copian, y se actualizan si los editas, los PDF cuyo nombre empieza con «Proforma»."
+			errors={missing.length ? [`No existe: ${missing.join(', ')}`] : undefined}
+		/>
+		<Field
+			label="Dirección del generador de proformas"
+			name="generator"
+			value={value('generator')}
+			hint="La que abre el botón «Crear proforma»."
+			errors={fields.generator}
+		/>
+		<button class="btn btn-primary">Guardar cambios</button>
+	</form>
+</Panel>

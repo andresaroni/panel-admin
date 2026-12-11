@@ -1,0 +1,93 @@
+---
+import MessageSquareText from '@lucide/astro/icons/message-square-text';
+import Plus from '@lucide/astro/icons/plus';
+import SystemLogo from '../../components/SystemLogo.astro';
+import Panel from '../../layouts/Panel.astro';
+import { billed, history, listClients, listProformas, listSystems, observationsOf, owed } from '../../lib/data';
+import { plural, sum } from '../../lib/format';
+
+const systems = listSystems();
+const proformas = listProformas();
+const entries = history();
+const rows = listClients().map((client) => {
+	const own = proformas.filter((p) => p.client_id === client.id);
+	return {
+		...client,
+		systems: systems.filter((s) => s.client_id === client.id),
+		count: entries.filter((e) => e.client_id === client.id).length,
+		observations: observationsOf([client.notes, ...own.map((p) => p.notes)].join('\n')).length,
+		total: own.length ? sum(own, billed) : '',
+		owed: own.some((p) => owed(p) > 0) ? sum(own, owed) : '',
+	};
+});
+---
+
+<Panel title="Clientes">
+	<header class="flex flex-wrap items-center justify-between gap-4">
+		<h1 class="text-3xl font-bold sm:text-4xl">Clientes</h1>
+		<a href="/clientes/nuevo" class="btn btn-primary">
+			<Plus size={18} aria-hidden="true" />
+			Nuevo cliente
+		</a>
+	</header>
+
+	{
+		rows.length > 0 ? (
+			<table class="mt-8 w-full text-left max-md:block">
+				<thead class="text-sm text-muted max-md:hidden">
+					<tr class="border-b border-line">
+						<th scope="col" class="py-2 pr-4 font-medium">Cliente</th>
+						<th scope="col" class="py-2 pr-4 font-medium">Contacto</th>
+						<th scope="col" class="py-2 pr-4 font-medium">Sistemas</th>
+						<th scope="col" class="py-2 pr-4 font-medium">Observaciones</th>
+						<th scope="col" class="py-2 pr-4 text-right font-medium">Documentos</th>
+						<th scope="col" class="py-2 pr-4 text-right font-medium">Total</th>
+						<th scope="col" class="py-2 text-right font-medium">Por cobrar</th>
+					</tr>
+				</thead>
+				<tbody class="max-md:block max-md:border-t max-md:border-line">
+					{rows.map((c) => (
+						<tr class="relative border-b border-line hover:bg-field max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-4 max-md:py-3">
+							<th scope="row" class="text-lg font-semibold md:py-4 md:pr-4">
+								{/* El enlace cubre todo el renglón. */}
+								<a href={`/clientes/${c.id}`} class="after:absolute after:inset-0">{c.name}</a>
+							</th>
+							<td class="text-muted max-md:order-2 max-md:col-span-2 md:py-4 md:pr-4">
+								{c.phone && <span class="block">{c.phone}</span>}
+								{c.email && <span class="block break-words">{c.email}</span>}
+							</td>
+							<td class="max-md:order-3 max-md:col-span-2 md:py-4 md:pr-4">
+								{c.systems.length > 0 && (
+									<span class="flex flex-wrap gap-1.5 max-md:mt-2">
+										{c.systems.map((s) => (
+											<span title={s.name}>
+												<SystemLogo system={s} class="size-9 rounded-lg" />
+												<span class="sr-only">{s.name}</span>
+											</span>
+										))}
+									</span>
+								)}
+							</td>
+							<td class="max-md:order-5 max-md:col-span-2 md:py-4 md:pr-4">
+								{c.observations > 0 && (
+									<span class="inline-flex items-center gap-2 font-semibold max-md:mt-2">
+										<MessageSquareText size={18} aria-hidden="true" />
+										{plural(c.observations, 'observación', 'observaciones')}
+									</span>
+								)}
+							</td>
+							<td class="text-right max-md:hidden md:py-4 md:pr-4">{c.count || ''}</td>
+							<td class="text-right font-semibold whitespace-nowrap max-md:order-1 md:py-4 md:pr-4">{c.total}</td>
+							<td class="text-right whitespace-nowrap max-md:order-4 max-md:col-span-2 max-md:text-left md:py-4">
+								{c.owed && <span class="text-muted md:hidden">Por cobrar </span>}
+								{c.owed}
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		) : (
+			<p class="mt-6 max-w-prose text-muted">Aún no hay clientes. Los de tus proformas se agregan solos; también puedes crear uno aquí.</p>
+		)
+	}
+</Panel>

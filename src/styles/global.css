@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme inline {
+	--font-sans: var(--font-schibsted);
+}
+
+@theme {
+	/* Blanco, negro y grises, cada uno «claro, oscuro». Solo dos estados de las proformas llevan color. */
+	--color-*: initial;
+	--color-black: #000;
+
+	--color-ground: light-dark(#ffffff, #111111);
+	--color-field: light-dark(#f4f4f4, #1c1c1c);
+	--color-line: light-dark(#dcdcdc, #333333);
+	--color-edge: light-dark(#858585, #7a7a7a);
+	--color-ink: light-dark(#000000, #ffffff);
+	--color-muted: light-dark(#575757, #b0b0b0);
+	--color-mid: light-dark(#cfcfcf, #4d4d4d);
+	/* Fondo de los logos, claro siempre: casi todos se diseñan para fondo claro. */
+	--color-plate: #f4f4f4;
+	--color-paid: #15803d;
+	--color-paid-ink: #ffffff;
+	--color-approved: #f97316;
+	--color-approved-ink: #000000;
+}
+
+@view-transition {
+	navigation: auto;
+}
+
+@layer base {
+	/* Los colores van al revés que los del sistema, hasta que se elijan con el botón «Alternar colores». */
+	:root {
+		color-scheme: dark;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-tema]) {
+			color-scheme: light;
+		}
+	}
+	:root[data-tema="light"] {
+		color-scheme: light;
+	}
+	:root[data-tema="dark"] {
+		color-scheme: dark;
+	}
+	body {
+		@apply bg-ground font-sans text-base text-ink antialiased;
+	}
+	h1 {
+		@apply tracking-tight text-balance;
+	}
+	button,
+	summary,
+	select,
+	[type="file"] {
+		@apply cursor-pointer;
+	}
+	/* El navegador usa cifras de ancho fijo en las listas, y en esta letra desentonan. */
+	::marker {
+		font-variant-numeric: normal;
+	}
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-ink;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		::view-transition-group(*),
+		::view-transition-old(*),
+		::view-transition-new(*) {
+			animation: none !important;
+		}
+	}
+}
+
+@utility btn {
+	@apply inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-edge bg-ground px-4 font-semibold whitespace-nowrap transition-colors hover:bg-field active:bg-line;
+}
+
+@utility btn-primary {
+	@apply border-ink bg-ink text-ground hover:bg-ink/85 active:bg-ink/75;
+}
+
+@utility input {
+	@apply block w-full rounded-md border border-edge bg-ground px-3 py-2.5 text-base text-ink placeholder:text-muted aria-invalid:border-ink aria-invalid:inset-ring aria-invalid:inset-ring-ink;
+}

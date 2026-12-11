@@ -1,0 +1,57 @@
+---
+import StatusTag from './StatusTag.astro';
+import type { Entry } from '../lib/data';
+import { KIND_LABEL } from '../lib/documents';
+import { dateLong, money } from '../lib/format';
+
+interface Props {
+	entries: Entry[];
+	/** En la página de un cliente sobra su nombre y hace falta la fecha completa. */
+	ofClient?: boolean;
+}
+const { entries, ofClient = false } = Astro.props;
+const dayOf = (date: string) => Number(date.slice(8)) || '';
+---
+
+<ul class="divide-y divide-line border-y border-line">
+	{
+		entries.map((e) => (
+			<li>
+				<a
+					href={e.href}
+					class:list={[
+						'-mx-2 grid items-center gap-x-4 rounded px-2 py-2.5 hover:bg-field',
+						ofClient
+							? 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_6.5rem_6rem]'
+							: 'grid-cols-[1.75rem_minmax(0,1fr)_auto] sm:grid-cols-[1.75rem_minmax(0,1fr)_6.5rem_6rem]',
+					]}
+				>
+					{!ofClient && <span class="text-lg font-bold">{dayOf(e.date)}</span>}
+					{ofClient ? (
+						<span class="min-w-0">
+							<span class="block truncate font-semibold">{e.title}</span>
+							<span class="block text-sm text-muted">{dateLong(e.date)}</span>
+						</span>
+					) : (
+						<span class="min-w-0 sm:flex sm:items-baseline sm:gap-3">
+							<span class="block truncate font-semibold sm:max-w-[45%] sm:shrink-0">{e.client}</span>
+							<span class="block truncate text-muted max-sm:text-sm">{e.title}</span>
+						</span>
+					)}
+					<span class="flex flex-col items-end gap-1 sm:contents">
+						<span>
+							{e.proforma ? (
+								<StatusTag status={e.proforma.status} />
+							) : (
+								<span class="inline-block rounded border border-line px-2 py-0.5 text-sm font-medium">{KIND_LABEL[e.kind]}</span>
+							)}
+						</span>
+						<span class:list={['text-right whitespace-nowrap max-sm:-order-1', e.proforma ? 'font-semibold' : 'text-muted']}>
+							{e.proforma ? money(e.proforma.total, e.proforma.currency) : e.format}
+						</span>
+					</span>
+				</a>
+			</li>
+		))
+	}
+</ul>

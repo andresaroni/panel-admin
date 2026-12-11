@@ -1,0 +1,15 @@
+---
+import { KINDS, KIND_LABEL, type Kind } from '../lib/documents';
+
+interface Props {
+	value?: Kind;
+}
+const { value } = Astro.props;
+---
+
+<label class="block">
+	<span class="font-medium">Tipo</span>
+	<select name="kind" class="input mt-1.5">
+		{KINDS.map((k) => <option value={k} selected={k === value}>{KIND_LABEL[k]}</option>)}
+	</select>
+</label>

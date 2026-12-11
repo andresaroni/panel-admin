@@ -1,0 +1,29 @@
+---
+import { MONTHS, capital } from '../lib/format';
+
+interface Props {
+	/** Fecha guardada; puede venir incompleta: «2025» o «2025-07». */
+	year?: string;
+	month?: string;
+	day?: string;
+}
+const { year = '', month = '', day = '' } = Astro.props;
+---
+
+<div class="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] gap-3">
+	<label>
+		<span class="font-medium">Año</span>
+		<input name="year" value={year} required inputmode="numeric" pattern="\d{4}" maxlength="4" title="El año con cuatro cifras" placeholder="2025" class="input mt-1.5" />
+	</label>
+	<label>
+		<span class="font-medium">Mes</span>
+		<select name="month" class="input mt-1.5">
+			<option value="">No lo sé</option>
+			{MONTHS.map((name, i) => <option value={i + 1} selected={Number(month) === i + 1}>{capital(name)}</option>)}
+		</select>
+	</label>
+	<label>
+		<span class="font-medium">Día</span>
+		<input name="day" value={Number(day) || ''} inputmode="numeric" pattern="\d{1,2}" maxlength="2" title="Un día del 1 al 31" class="input mt-1.5" />
+	</label>
+</div>

@@ -1,0 +1,10 @@
+---
+import { STATUS_CLASS, STATUS_LABEL, type Status } from '../lib/status';
+
+interface Props {
+	status: Status;
+}
+const { status } = Astro.props;
+---
+
+<span class:list={['inline-block rounded px-2 py-0.5 text-sm font-medium', STATUS_CLASS[status]]}>{STATUS_LABEL[status]}</span>

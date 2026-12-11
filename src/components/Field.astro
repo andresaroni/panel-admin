@@ -1,0 +1,31 @@
+---
+interface Props {
+	label: string;
+	name: string;
+	value?: string | null;
+	type?: 'text' | 'email' | 'tel' | 'url' | 'textarea';
+	hint?: string;
+	errors?: string[];
+	required?: boolean;
+	placeholder?: string;
+	rows?: number;
+}
+const { label, name, value, type = 'text', hint, errors, required, placeholder, rows = 3 } = Astro.props;
+const id = `f-${name}`;
+const note = errors?.join(' ') ?? hint;
+const shared = {
+	id,
+	name,
+	required,
+	placeholder,
+	class: 'input mt-1.5',
+	'aria-invalid': errors ? ('true' as const) : undefined,
+	'aria-describedby': note ? `${id}-nota` : undefined,
+};
+---
+
+<div>
+	<label for={id} class="font-medium">{label}</label>
+	{type === 'textarea' ? <textarea {...shared} rows={rows} set:text={value ?? ''} /> : <input {...shared} type={type} value={value ?? ''} />}
+	{note && <p id={`${id}-nota`} class:list={['mt-1.5 text-sm', errors ? 'font-semibold text-ink' : 'text-muted']}>{note}</p>}
+</div>

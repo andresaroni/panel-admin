@@ -1,0 +1,30 @@
+---
+import type { System } from '../lib/data';
+
+interface Props {
+	system: Pick<System, 'name' | 'logo'>;
+	/** Tamaño y bordes los decide quien lo usa. */
+	class?: string;
+}
+const { system, class: className } = Astro.props;
+
+// Sin logo se muestran las iniciales.
+const name = system.name.trim();
+const words = name.split(/\s+/);
+const initials = (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
+---
+
+{
+	system.logo ? (
+		<span class:list={['flex items-center justify-center overflow-hidden bg-plate', className]}>
+			<img src={`/archivos/logo/${system.logo}`} alt="" class="size-4/5 object-contain" />
+		</span>
+	) : (
+		<span
+			aria-hidden="true"
+			class:list={['@container-[size] flex items-center justify-center overflow-hidden font-bold tracking-tight bg-ink text-ground', className]}
+		>
+			<span class="text-[length:min(42cqh,42cqw)] leading-none">{initials}</span>
+		</span>
+	)
+}

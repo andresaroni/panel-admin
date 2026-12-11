@@ -1,0 +1,43 @@
+---
+import MessageSquareText from '@lucide/astro/icons/message-square-text';
+import { observationsOf, type Client, type Proforma } from '../lib/data';
+import { dateLong } from '../lib/format';
+
+interface Props {
+	client: Client;
+	proformas: Proforma[];
+}
+const { client, proformas } = Astro.props;
+const own = observationsOf(client.notes);
+const groups = proformas.map((p) => ({ p, list: observationsOf(p.notes) })).filter((g) => g.list.length);
+---
+
+{
+	(own.length > 0 || groups.length > 0) && (
+		<section id="observaciones" aria-labelledby="observaciones-titulo" class="mt-6 scroll-mt-6 rounded-lg border-2 border-ink p-5 sm:p-6">
+			<h2 id="observaciones-titulo" class="flex items-center gap-2.5 text-xl font-bold">
+				<MessageSquareText size={22} aria-hidden="true" />
+				Observaciones
+			</h2>
+			<p class="mt-1 text-muted">Tenlas en cuenta al fijar precios y descuentos.</p>
+			<div class="mt-5 max-w-4xl space-y-6">
+				{own.length > 0 && (
+					<ul class="list-disc space-y-2 pl-5">
+						{own.map((text) => <li>{text}</li>)}
+					</ul>
+				)}
+				{groups.map(({ p, list }) => (
+					<div>
+						<h3 class="font-semibold">
+							<a href={`/proformas/${p.id}`} class="underline underline-offset-4">{p.number}</a>{' '}
+							<span class="font-normal text-muted">del {dateLong(p.date)}</span>
+						</h3>
+						<ol class="mt-2 list-decimal space-y-2 pl-5">
+							{list.map((text) => <li>{text}</li>)}
+						</ol>
+					</div>
+				))}
+			</div>
+		</section>
+	)
+}

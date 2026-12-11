@@ -1,0 +1,20 @@
+---
+const links = [
+	{ href: '/proformas', label: 'Historial' },
+	{ href: '/proformas/calendario', label: 'Calendario' },
+];
+---
+
+<nav aria-label="Vista de proformas" class="flex gap-1 rounded-md bg-field p-1">
+	{
+		links.map(({ href, label }) => (
+			<a
+				href={href}
+				aria-current={Astro.url.pathname === href ? 'page' : undefined}
+				class="flex h-9 items-center rounded px-3 font-semibold text-muted hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:text-ground"
+			>
+				{label}
+			</a>
+		))
+	}
+</nav>

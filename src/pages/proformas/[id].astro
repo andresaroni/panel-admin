@@ -1,0 +1,150 @@
+---
+import { actions } from 'astro:actions';
+import ArrowLeft from '@lucide/astro/icons/arrow-left';
+import Download from '@lucide/astro/icons/download';
+import ExternalLink from '@lucide/astro/icons/external-link';
+import ConfirmDelete from '../../components/ConfirmDelete.astro';
+import SelectField from '../../components/SelectField.astro';
+import Panel from '../../layouts/Panel.astro';
+import { getProforma, listClients, listSystems, observationsOf, versionsOf } from '../../lib/data';
+import { dateLong, localDate, money } from '../../lib/format';
+import { STATUSES, STATUS_LABEL } from '../../lib/status';
+
+const here = Astro.url.pathname;
+const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
+
+const removed = Astro.getActionResult(actions.proformas.remove);
+if (removed && !removed.error) {
+	notify('Proforma eliminada del panel.');
+	return Astro.redirect('/proformas');
+}
+const changed = Astro.getActionResult(actions.proformas.setStatus);
+if (changed && !changed.error) return Astro.redirect(here);
+const linked = Astro.getActionResult(actions.proformas.link);
+if (linked && !linked.error) {
+	notify('Cambios guardados.');
+	return Astro.redirect(here);
+}
+
+const p = getProforma(Number(Astro.params.id));
+if (!p) return new Response(null, { status: 404 });
+const [current, ...older] = versionsOf(p.id);
+const pdf = `/archivos/pdf/${current.id}`;
+const observations = observationsOf(p.notes);
+
+const facts = [
+	['Cliente', p.client],
+	['Proyecto', p.project],
+	['Fecha', dateLong(p.date)],
+	['Válida hasta', dateLong(p.valid_until)],
+	['Pagado', money(p.paid, p.currency)],
+	['Saldo', money(p.total - p.paid, p.currency)],
+].filter(([, value]) => value);
+const error = [removed, changed, linked].find((r) => r?.error)?.error?.message;
+---
+
+<Panel title={p.number} error={error}>
+	<a href="/proformas" class="inline-flex h-11 items-center gap-2 font-medium text-muted hover:text-ink">
+		<ArrowLeft size={18} aria-hidden="true" />
+		Proformas y contratos
+	</a>
+	<header class="mt-1 flex flex-wrap items-end justify-between gap-4">
+		<h1 class="text-3xl font-bold sm:text-4xl">{p.number}</h1>
+		<div class="flex flex-wrap gap-3">
+			<a href={pdf} target="_blank" class="btn">
+				<ExternalLink size={18} aria-hidden="true" />
+				Abrir PDF
+			</a>
+			<a href={`${pdf}?descargar`} class="btn btn-primary">
+				<Download size={18} aria-hidden="true" />
+				Descargar
+			</a>
+		</div>
+	</header>
+
+	<div class="mt-6 grid gap-8 xl:grid-cols-[22rem_minmax(0,1fr)]">
+		<div class="min-w-0 space-y-8">
+			<section>
+				<p class="text-4xl font-bold tracking-tight">{money(p.total, p.currency)}</p>
+				<dl class="mt-4 divide-y divide-line border-y border-line">
+					{
+						facts.map(([label, value]) => (
+							<div class="flex justify-between gap-6 py-2.5">
+								<dt class="text-muted">{label}</dt>
+								<dd class="text-right font-medium">{label === 'Cliente' && p.client_id ? <a href={`/clientes/${p.client_id}`} class="underline underline-offset-4">{value}</a> : value}</dd>
+							</div>
+						))
+					}
+				</dl>
+			</section>
+
+			{
+				observations.length > 0 && (
+					<section aria-labelledby="observaciones" class="rounded-lg border-2 border-ink p-4">
+						<h2 id="observaciones" class="text-xl font-bold">Observaciones</h2>
+						<ol class="mt-3 list-decimal space-y-2 pl-5">
+							{observations.map((text) => <li>{text}</li>)}
+						</ol>
+					</section>
+				)
+			}
+
+			<section aria-labelledby="estado">
+				<h2 id="estado" class="text-xl font-bold">Estado</h2>
+				<form method="POST" action={actions.proformas.setStatus} class="mt-3 grid grid-cols-2 gap-2">
+					<input type="hidden" name="id" value={p.id} />
+					{
+						STATUSES.map((s) => (
+							<button
+								name="status"
+								value={s}
+								aria-pressed={s === p.status ? 'true' : 'false'}
+								class:list={['h-11 rounded-md font-semibold transition-colors', s === p.status ? 'bg-ink text-ground' : 'border border-line text-muted hover:bg-field hover:text-ink']}
+							>
+								{STATUS_LABEL[s]}
+							</button>
+						))
+					}
+				</form>
+			</section>
+
+			<section aria-labelledby="vincular">
+				<h2 id="vincular" class="text-xl font-bold">Cliente y sistema</h2>
+				<form method="POST" action={actions.proformas.link} class="mt-3 space-y-4">
+					<input type="hidden" name="id" value={p.id} />
+					<SelectField label="Cliente" name="client_id" value={p.client_id} options={listClients()} empty="Sin cliente" />
+					<SelectField label="Sistema" name="system_id" value={p.system_id} options={listSystems()} empty="Sin sistema" />
+					<button class="btn">Guardar</button>
+				</form>
+			</section>
+
+			{
+				older.length > 0 && (
+					<section aria-labelledby="versiones">
+						<h2 id="versiones" class="text-xl font-bold">PDF anteriores</h2>
+						<ul class="mt-3 divide-y divide-line border-y border-line">
+							{older.map((v) => (
+								<li>
+									<a href={`/archivos/pdf/${v.id}`} target="_blank" class="flex min-h-11 items-center justify-between gap-4 py-2 hover:underline">
+										Generado el {dateLong(localDate(new Date(v.generated_at)))}
+										<ExternalLink size={16} aria-hidden="true" class="shrink-0 text-muted" />
+									</a>
+								</li>
+							))}
+						</ul>
+					</section>
+				)
+			}
+
+			<ConfirmDelete
+				action={actions.proformas.remove}
+				id={p.id}
+				label="Eliminar"
+				question={`¿Eliminar ${p.number}?`}
+				detail="Se borra del panel junto con su copia del PDF. El archivo original de tu carpeta no se toca."
+			/>
+		</div>
+
+		<iframe src={`${pdf}#view=FitH`} title={`PDF de la proforma ${p.number}`} class="order-first hidden h-[70vh] md:block w-full rounded-lg border border-line bg-field xl:sticky xl:top-10 xl:order-none xl:h-[calc(100dvh-5rem)]"></iframe>
+	</div>
+</Panel>

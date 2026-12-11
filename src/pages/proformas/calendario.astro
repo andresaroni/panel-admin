@@ -1,0 +1,93 @@
+---
+import ChevronLeft from '@lucide/astro/icons/chevron-left';
+import ChevronRight from '@lucide/astro/icons/chevron-right';
+import Calendar from '../../components/Calendar.astro';
+import ProformaList from '../../components/ProformaList.astro';
+import ProformasNav from '../../components/ProformasNav.astro';
+import Panel from '../../layouts/Panel.astro';
+import { billed, monthCounts, owed, proformasOfMonth } from '../../lib/data';
+import { MONTHS, capital, dayMonth, isoOf, localDate, plural, sum } from '../../lib/format';
+
+const params = Astro.url.searchParams;
+const counts = monthCounts();
+
+// Sin mes elegido: el actual o, si está vacío, el último que tenga proformas.
+const current = localDate().slice(0, 7);
+const asked = params.get('mes') ?? '';
+const key = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : counts[current] ? current : (Object.keys(counts).at(-1) ?? current);
+const [year, month] = key.split('-').map(Number);
+
+const all = proformasOfMonth(key);
+const day = Number(params.get('dia'));
+const date = day ? isoOf(year, month, day) : null;
+const selected = all.some((p) => p.date === date) ? date : null;
+const shown = selected ? all.filter((p) => p.date === selected) : all;
+
+const shift = (months: number) => {
+	const d = new Date(year, month - 1 + months, 1);
+	return `/proformas/calendario?mes=${isoOf(d.getFullYear(), d.getMonth() + 1, 1).slice(0, 7)}`;
+};
+const strip = MONTHS.map((name, i) => {
+	const k = isoOf(year, i + 1, 1).slice(0, 7);
+	return { key: k, name: capital(name), count: counts[k] ?? 0 };
+});
+const isEmpty = !Object.keys(counts).length;
+const title = `${capital(MONTHS[month - 1])} ${year}`;
+const pending = shown.reduce((acc, p) => acc + owed(p), 0);
+---
+
+<Panel title="Calendario de proformas">
+	<header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+		<div class="flex items-center gap-2">
+			<h1 class="text-3xl font-bold sm:text-4xl">{title}</h1>
+			<a href={shift(-1)} aria-label="Mes anterior" class="flex size-11 items-center justify-center rounded-md hover:bg-field">
+				<ChevronLeft size={24} aria-hidden="true" />
+			</a>
+			<a href={shift(1)} aria-label="Mes siguiente" class="-ml-2 flex size-11 items-center justify-center rounded-md hover:bg-field">
+				<ChevronRight size={24} aria-hidden="true" />
+			</a>
+		</div>
+		<ProformasNav />
+	</header>
+
+	<nav aria-label="Meses" class="mt-6 grid grid-cols-4 gap-1 sm:grid-cols-6 xl:grid-cols-12">
+		{strip.map((m) => (
+			<a
+				href={`/proformas/calendario?mes=${m.key}`}
+				aria-label={`${m.name} ${year}: ${plural(m.count, 'proforma', 'proformas')}`}
+				aria-current={m.key === key ? 'page' : undefined}
+				class:list={[
+					'flex h-11 items-center justify-between rounded-md px-3 aria-[current=page]:bg-ink aria-[current=page]:text-ground',
+					m.count ? 'bg-mid font-semibold hover:bg-line' : 'bg-field text-muted hover:bg-line',
+				]}
+			>
+				{m.name.slice(0, 3)}
+				{m.count > 0 && <span>{m.count}</span>}
+			</a>
+		))}
+	</nav>
+
+	<div class="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
+		<Calendar year={year} month={month} proformas={all} selected={selected} />
+
+		<section aria-labelledby="lista" class="min-w-0">
+			<h2 id="lista" class="text-xl font-bold">{selected ? capital(dayMonth(selected)) : 'Todo el mes'}</h2>
+			{shown.length ? (
+				<>
+					<p class="mt-1 mb-4 text-muted">
+						{plural(shown.length, 'proforma', 'proformas')} por {sum(shown, billed)}
+						{pending > 0 && `, faltan por cobrar ${sum(shown, owed)}`}
+					</p>
+					<ProformaList proformas={shown} date={selected ? 'none' : 'short'} />
+					{selected && <a href={`/proformas/calendario?mes=${key}`} class="mt-4 inline-block font-medium underline underline-offset-4">Ver todo el mes</a>}
+				</>
+			) : (
+				<p class="mt-2 text-muted">
+					{isEmpty
+						? 'Aún no hay proformas. Descarga una con tu generador y aparecerá aquí.'
+						: 'No hay proformas con fecha de este mes.'}
+				</p>
+			)}
+		</section>
+	</div>
+</Panel>

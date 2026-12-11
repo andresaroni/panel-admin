@@ -1,0 +1,113 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import ArrowLeft from '@lucide/astro/icons/arrow-left';
+import ExternalLink from '@lucide/astro/icons/external-link';
+import ConfirmDelete from '../../components/ConfirmDelete.astro';
+import Field from '../../components/Field.astro';
+import ProformaList from '../../components/ProformaList.astro';
+import SelectField from '../../components/SelectField.astro';
+import SystemLogo from '../../components/SystemLogo.astro';
+import Panel from '../../layouts/Panel.astro';
+import { getSystem, listClients, proformasOfSystem } from '../../lib/data';
+import { formValues } from '../../lib/form';
+import { LOGO_TYPES } from '../../lib/logo';
+
+const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
+
+const saved = Astro.getActionResult(actions.systems.save);
+if (saved && !saved.error) {
+	notify('Sistema guardado.');
+	return Astro.redirect(`/sistemas/${saved.data.id}`);
+}
+const removed = Astro.getActionResult(actions.systems.remove);
+if (removed && !removed.error) {
+	notify('Sistema eliminado.');
+	return Astro.redirect('/sistemas');
+}
+
+const isNew = Astro.params.id === 'nuevo';
+const system = isNew ? null : getSystem(Number(Astro.params.id));
+if (!isNew && !system) return new Response(null, { status: 404 });
+
+const proformas = system ? proformasOfSystem(system.id) : [];
+const fields = isInputError(saved?.error) ? saved.error.fields : {};
+const error = saved?.error && !isInputError(saved.error) ? saved.error.message : removed?.error?.message;
+const value = await formValues(Astro.request, !!saved?.error, system ?? { client_id: Astro.url.searchParams.get('cliente') });
+---
+
+<Panel title={system?.name ?? 'Nuevo sistema'} error={error}>
+	<a href="/sistemas" class="inline-flex h-11 items-center gap-2 font-medium text-muted hover:text-ink">
+		<ArrowLeft size={18} aria-hidden="true" />
+		Sistemas
+	</a>
+	<header class="mt-1 flex flex-wrap items-center justify-between gap-4">
+		<div class="flex min-w-0 items-center gap-5">
+			{system && <SystemLogo system={system} class="size-20 shrink-0 rounded-2xl sm:size-24" />}
+			<h1 class="min-w-0 text-3xl font-bold break-words sm:text-4xl">{system?.name ?? 'Nuevo sistema'}</h1>
+		</div>
+		{
+			system?.url && (
+				<a href={system.url} target="_blank" rel="noopener" class="btn">
+					<ExternalLink size={18} aria-hidden="true" />
+					Abrir sistema
+				</a>
+			)
+		}
+	</header>
+
+	<div class="mt-8 grid gap-10 xl:grid-cols-2">
+		<form method="POST" enctype="multipart/form-data" action={actions.systems.save} class="max-w-xl space-y-5">
+			{system && <input type="hidden" name="id" value={system.id} />}
+			<Field label="Nombre" name="name" value={value('name')} required errors={fields.name} />
+			<div>
+				<label for="logo" class="font-medium">Logo</label>
+				<input
+					type="file"
+					id="logo"
+					name="logo"
+					accept={Object.keys(LOGO_TYPES).join(',')}
+					aria-describedby="logo-nota"
+					class="input mt-1.5 file:mr-3 file:rounded file:border-0 file:bg-field file:px-3 file:py-1 file:font-semibold file:text-ink"
+				/>
+				<p id="logo-nota" class="mt-1.5 text-sm text-muted">PNG, JPG, WebP o SVG de hasta 5 MB. Sin logo se muestran las iniciales.</p>
+				{
+					system?.logo && (
+						<label class="mt-2 flex min-h-11 items-center gap-3">
+							<input type="checkbox" name="remove_logo" class="size-5 accent-ink" />
+							Quitar el logo actual
+						</label>
+					)
+				}
+			</div>
+			<SelectField label="Cliente" name="client_id" value={Number(value('client_id')) || null} options={listClients()} empty="Sin cliente" />
+			<Field label="Dirección web" name="url" value={value('url')} placeholder="misistema.com" errors={fields.url} />
+			<Field label="Notas" name="notes" type="textarea" value={value('notes')} />
+			<div class="flex flex-wrap gap-3">
+				<button class="btn btn-primary">{isNew ? 'Crear sistema' : 'Guardar cambios'}</button>
+				{isNew && <a href="/sistemas" class="btn">Cancelar</a>}
+			</div>
+		</form>
+
+		{
+			system && (
+				<div class="min-w-0 space-y-8">
+					<section aria-labelledby="proformas">
+						<h2 id="proformas" class="mb-3 text-xl font-bold">Proformas</h2>
+						{proformas.length ? (
+							<ProformaList proformas={proformas} />
+						) : (
+							<p class="text-muted">Ninguna proforma vinculada. Abre una y elige este sistema.</p>
+						)}
+					</section>
+					<ConfirmDelete
+						action={actions.systems.remove}
+						id={system.id}
+						label="Eliminar sistema"
+						question={`¿Eliminar ${system.name}?`}
+						detail="Se borra el sistema y su logo. Sus proformas se conservan."
+					/>
+				</div>
+			)
+		}
+	</div>
+</Panel>

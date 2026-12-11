@@ -1,0 +1,90 @@
+---
+import type { Proforma } from '../lib/data';
+import { dayMonth, isoOf, localDate, money, plural } from '../lib/format';
+import { STATUS_CLASS } from '../lib/status';
+
+interface Props {
+	year: number;
+	month: number;
+	proformas: Proforma[];
+	selected: string | null;
+}
+const { year, month, proformas, selected } = Astro.props;
+
+const today = localDate();
+const monthKey = isoOf(year, month, 1).slice(0, 7);
+// La semana empieza en lunes.
+const blanks = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+const days = Array.from({ length: new Date(year, month, 0).getDate() }, (_, i) => {
+	const date = isoOf(year, month, i + 1);
+	return {
+		date,
+		number: i + 1,
+		weekend: (blanks + i) % 7 > 4,
+		items: proformas.filter((p) => p.date === date),
+	};
+});
+const trailing = (7 - ((blanks + days.length) % 7)) % 7;
+const WEEK = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const SHOWN = 2;
+---
+
+<div>
+	<div class="grid grid-cols-7 pb-2 text-sm font-medium text-muted" aria-hidden="true">
+		{
+			WEEK.map((day) => (
+				<span class="px-2">
+					<span class="sm:hidden">{day.slice(0, 2)}</span>
+					<span class="hidden sm:inline">{day.slice(0, 3)}</span>
+				</span>
+			))
+		}
+	</div>
+	<div class="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-line bg-line">
+		{Array.from({ length: blanks }, () => <span class="bg-field" />)}
+		{
+			days.map(({ date, number, weekend, items }) => {
+				const isSelected = date === selected;
+				const numeral = (
+					<span
+						class:list={[
+							'flex size-8 items-center justify-center text-lg leading-none',
+							items.length ? 'font-bold text-ink' : 'text-muted',
+							date === today && 'rounded-full bg-ink font-bold text-ground!',
+						]}
+					>
+						{number}
+					</span>
+				);
+				const cell = ['flex min-h-16 flex-col gap-1 p-1 sm:min-h-26', weekend ? 'bg-field' : 'bg-ground'];
+				if (!items.length) {
+					return (
+						<div class:list={cell}>
+							<time datetime={date}>{numeral}</time>
+						</div>
+					);
+				}
+				return (
+					<a
+						href={isSelected ? `/proformas/calendario?mes=${monthKey}` : `/proformas/calendario?mes=${monthKey}&dia=${number}`}
+						aria-label={`${dayMonth(date)}: ${plural(items.length, 'proforma', 'proformas')}`}
+						aria-current={isSelected ? 'date' : undefined}
+						class:list={[cell, 'hover:bg-line focus-visible:-outline-offset-2 aria-[current=date]:shadow-[inset_0_0_0_3px_var(--color-ink)]']}
+					>
+						{numeral}
+						<span class="flex flex-1 flex-col gap-1">
+							{items.slice(0, SHOWN).map((p) => (
+								<span class:list={['flex min-h-2 flex-1 flex-col justify-center rounded px-1.5 text-sm leading-tight', STATUS_CLASS[p.status]]}>
+									<span class="hidden truncate font-semibold sm:block">{p.client}</span>
+									{items.length === 1 && <span class="hidden truncate sm:block">{money(p.total, p.currency)}</span>}
+								</span>
+							))}
+							{items.length > SHOWN && <span class="hidden px-1.5 text-sm font-medium sm:block">{items.length - SHOWN} más</span>}
+						</span>
+					</a>
+				);
+			})
+		}
+		{Array.from({ length: trailing }, () => <span class="bg-field" />)}
+	</div>
+</div>

@@ -1,0 +1,111 @@
+---
+import { Font } from 'astro:assets';
+import CalendarDays from '@lucide/astro/icons/calendar-days';
+import Contrast from '@lucide/astro/icons/contrast';
+import ExternalLink from '@lucide/astro/icons/external-link';
+import LayoutGrid from '@lucide/astro/icons/layout-grid';
+import Settings from '@lucide/astro/icons/settings';
+import Users from '@lucide/astro/icons/users';
+import { settings } from '../lib/db';
+import '../styles/global.css';
+
+interface Props {
+	title: string;
+	/** Error de la última acción enviada. */
+	error?: string;
+}
+
+const { title, error } = Astro.props;
+const { flash } = Astro.locals;
+const { generator } = settings();
+const theme = Astro.cookies.get('tema')?.value;
+
+const links = [
+	{ href: '/proformas', label: 'Proformas', Icon: CalendarDays },
+	{ href: '/sistemas', label: 'Sistemas', Icon: LayoutGrid },
+	{ href: '/clientes', label: 'Clientes', Icon: Users },
+	{ href: '/ajustes', label: 'Ajustes', Icon: Settings },
+];
+const isHere = (href: string) => Astro.url.pathname === href || Astro.url.pathname.startsWith(`${href}/`);
+---
+
+<!doctype html>
+<html lang="es" data-tema={theme === 'light' || theme === 'dark' ? theme : undefined}>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<title>{title} | Mi panel</title>
+		<Font cssVariable="--font-schibsted" preload />
+	</head>
+	<body class="min-h-dvh pb-20 lg:pb-0 lg:pl-56">
+		<nav
+			aria-label="Principal"
+			class="fixed inset-x-0 bottom-0 z-10 flex border-t-2 border-ink bg-ink pb-[env(safe-area-inset-bottom)] text-ground lg:inset-y-0 lg:right-auto lg:w-56 lg:flex-col lg:gap-1 lg:p-4"
+		>
+			<p class="hidden px-3 pt-2 pb-6 text-xl font-bold tracking-tight lg:block">Mi panel</p>
+			{
+				links.map(({ href, label, Icon }) => (
+					<a
+						href={href}
+						aria-current={isHere(href) ? 'page' : undefined}
+						class="flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[13px] font-medium hover:bg-ground/10 aria-[current=page]:bg-ground aria-[current=page]:text-ink lg:h-11 lg:flex-none lg:flex-row lg:gap-3 lg:rounded-md lg:px-3 lg:py-0 lg:text-base focus-visible:outline-ground"
+					>
+						<Icon size={20} aria-hidden="true" />
+						{label}
+					</a>
+				))
+			}
+			<button
+				type="button"
+				id="alternar"
+				class="flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[13px] font-medium hover:bg-ground/10 focus-visible:outline-ground lg:mt-auto lg:h-11 lg:flex-none lg:flex-row lg:gap-3 lg:rounded-md lg:px-3 lg:py-0 lg:text-base"
+			>
+				<Contrast size={20} aria-hidden="true" />
+				<span class="lg:hidden">Colores</span>
+				<span class="max-lg:hidden">Alternar colores</span>
+			</button>
+			{
+				generator && (
+					<a
+						href={generator}
+						target="_blank"
+						rel="noopener"
+						class="mt-2 hidden h-11 items-center justify-between rounded-md border border-ground/30 px-3 font-medium hover:bg-ground/10 focus-visible:outline-ground lg:flex"
+					>
+						Crear proforma
+						<ExternalLink size={18} aria-hidden="true" />
+					</a>
+				)
+			}
+		</nav>
+
+		<main class="mx-auto max-w-7xl px-4 py-6 sm:px-8 lg:py-10">
+			{flash && <p role="status" class="mb-6 rounded-md bg-ink px-4 py-3 font-medium wrap-anywhere text-ground">{flash}</p>}
+			{error && <p role="alert" class="mb-6 rounded-md border-2 border-ink px-4 py-3 font-semibold wrap-anywhere">{error}</p>}
+			<slot />
+		</main>
+		<script>
+			import { actions } from 'astro:actions';
+
+			// Al volver a esta ventana se buscan PDF editados. Si hay cambios se recarga, salvo que estés escribiendo algo.
+			let editing = false;
+			addEventListener('input', () => (editing = true));
+			addEventListener('focus', async () => {
+				const { data } = await actions.proformas.sync(new FormData());
+				if (!data?.changes || editing || document.querySelector('dialog[open]') || location.search.includes('_action=')) return;
+				document.cookie = `aviso=${encodeURIComponent(data.changes)}; path=/; max-age=30`;
+				location.reload();
+			});
+
+			// La elección se guarda en una cookie para que el servidor pinte bien desde el primer instante.
+			document.querySelector('#alternar')!.addEventListener('click', () => {
+				const root = document.documentElement;
+				const theme = getComputedStyle(root).colorScheme === 'dark' ? 'light' : 'dark';
+				root.dataset.tema = theme;
+				document.cookie = `tema=${theme}; path=/; max-age=31536000; samesite=lax`;
+			});
+		</script>
+	</body>
+</html>

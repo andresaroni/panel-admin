@@ -1,0 +1,131 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import ArrowLeft from '@lucide/astro/icons/arrow-left';
+import Plus from '@lucide/astro/icons/plus';
+import ConfirmDelete from '../../components/ConfirmDelete.astro';
+import Field from '../../components/Field.astro';
+import EntryList from '../../components/EntryList.astro';
+import Observations from '../../components/Observations.astro';
+import SystemLogo from '../../components/SystemLogo.astro';
+import Panel from '../../layouts/Panel.astro';
+import { billed, getClient, history, listSystems, owed, proformasOfClient } from '../../lib/data';
+import { formValues } from '../../lib/form';
+import { plural, sum } from '../../lib/format';
+
+const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
+
+const saved = Astro.getActionResult(actions.clients.save);
+if (saved && !saved.error) {
+	notify('Cliente guardado.');
+	return Astro.redirect(`/clientes/${saved.data.id}`);
+}
+const removed = Astro.getActionResult(actions.clients.remove);
+if (removed && !removed.error) {
+	notify('Cliente eliminado.');
+	return Astro.redirect('/clientes');
+}
+
+const isNew = Astro.params.id === 'nuevo';
+const client = isNew ? null : getClient(Number(Astro.params.id));
+if (!isNew && !client) return new Response(null, { status: 404 });
+
+const proformas = client ? proformasOfClient(client.id) : [];
+const entries = client ? history().filter((e) => e.client_id === client.id) : [];
+const systems = client ? listSystems().filter((s) => s.client_id === client.id) : [];
+const fields = isInputError(saved?.error) ? saved.error.fields : {};
+const error = saved?.error && !isInputError(saved.error) ? saved.error.message : removed?.error?.message;
+const value = await formValues(Astro.request, !!saved?.error, client ?? {});
+const pending = proformas.some((p) => owed(p) > 0);
+---
+
+<Panel title={client?.name ?? 'Nuevo cliente'} error={error}>
+	<a href="/clientes" class="inline-flex h-11 items-center gap-2 font-medium text-muted hover:text-ink">
+		<ArrowLeft size={18} aria-hidden="true" />
+		Clientes
+	</a>
+	<h1 class="mt-1 text-3xl font-bold break-words sm:text-4xl">{client?.name ?? 'Nuevo cliente'}</h1>
+	{
+		proformas.length > 0 && (
+			<p class="mt-2 text-muted">
+				{plural(proformas.length, 'proforma', 'proformas')} por {sum(proformas, billed)}
+				{pending && `, faltan por cobrar ${sum(proformas, owed)}`}
+			</p>
+		)
+	}
+
+	{client && <Observations client={client} proformas={proformas} />}
+
+	<div class="mt-8 grid gap-10 xl:grid-cols-2">
+		{
+			client && (
+				<div class="min-w-0 space-y-10">
+					<section aria-labelledby="sistemas">
+						<div class="mb-3 flex items-center justify-between gap-4">
+							<h2 id="sistemas" class="text-xl font-bold">Sistemas</h2>
+							<a href={`/sistemas/nuevo?cliente=${client.id}`} class="btn">
+								<Plus size={18} aria-hidden="true" />
+								Agregar
+							</a>
+						</div>
+						{systems.length ? (
+							<ul class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+								{systems.map((s) => (
+									<li class="min-w-0">
+										<a href={`/sistemas/${s.id}`} class="block hover:underline">
+											<SystemLogo system={s} class="aspect-square w-full rounded-xl" />
+											<span class="mt-2 block font-semibold break-words">{s.name}</span>
+										</a>
+									</li>
+								))}
+							</ul>
+						) : (
+							<p class="text-muted">Este cliente aún no tiene sistemas.</p>
+						)}
+					</section>
+
+					<section aria-labelledby="proformas">
+						<h2 id="proformas" class="mb-3 text-xl font-bold">Proformas y contratos</h2>
+						{entries.length ? <EntryList entries={entries} ofClient /> : <p class="text-muted">Este cliente aún no tiene proformas ni contratos.</p>}
+					</section>
+				</div>
+			)
+		}
+
+		<div class="max-w-xl space-y-8">
+			<form method="POST" action={actions.clients.save} class="space-y-5">
+				{client && <h2 class="text-xl font-bold">Datos</h2>}
+				{client && <input type="hidden" name="id" value={client.id} />}
+				<Field label="Nombre o empresa" name="name" value={value('name')} required errors={fields.name} />
+				<Field label="Persona de contacto" name="contact" value={value('contact')} />
+				<div class="grid gap-5 sm:grid-cols-2">
+					<Field label="Teléfono" name="phone" type="tel" value={value('phone')} />
+					<Field label="Correo" name="email" type="email" value={value('email')} />
+				</div>
+				<Field label="Dirección" name="address" value={value('address')} />
+				<Field
+					label="Observaciones internas"
+					name="notes"
+					type="textarea"
+					rows={4}
+					value={value('notes')}
+					hint="Una por línea. Solo se ven en este panel, arriba en la ficha del cliente."
+				/>
+				<div class="flex flex-wrap gap-3">
+					<button class="btn btn-primary">{isNew ? 'Crear cliente' : 'Guardar cambios'}</button>
+					{isNew && <a href="/clientes" class="btn">Cancelar</a>}
+				</div>
+			</form>
+			{
+				client && (
+					<ConfirmDelete
+						action={actions.clients.remove}
+						id={client.id}
+						label="Eliminar cliente"
+						question={`¿Eliminar a ${client.name}?`}
+						detail="Sus proformas y sistemas se conservan, pero quedan sin cliente."
+					/>
+				)
+			}
+		</div>
+	</div>
+</Panel>

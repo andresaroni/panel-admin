@@ -1,0 +1,33 @@
+---
+import Trash2 from '@lucide/astro/icons/trash';
+
+interface Props {
+	/** La acción que elimina; recibe el campo `id`. */
+	action: string;
+	id: number;
+	label: string;
+	question: string;
+	detail: string;
+}
+const { action, id, label, question, detail } = Astro.props;
+---
+
+<button type="button" class="btn" popovertarget="confirmar">
+	<Trash2 size={18} aria-hidden="true" />
+	{label}
+</button>
+<div
+	id="confirmar"
+	popover="auto"
+	role="dialog"
+	aria-labelledby="confirmar-titulo"
+	class="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-lg border border-line bg-ground p-6 text-ink backdrop:bg-black/50"
+>
+	<h2 id="confirmar-titulo" class="text-xl font-bold">{question}</h2>
+	<p class="mt-2 text-muted">{detail}</p>
+	<form method="POST" action={action} class="mt-6 flex flex-wrap justify-end gap-3">
+		<input type="hidden" name="id" value={id} />
+		<button type="button" class="btn" popovertarget="confirmar" popovertargetaction="hide">Cancelar</button>
+		<button class="btn btn-primary">{label}</button>
+	</form>
+</div>

@@ -1,0 +1,90 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import ArrowLeft from '@lucide/astro/icons/arrow-left';
+import Download from '@lucide/astro/icons/download';
+import ExternalLink from '@lucide/astro/icons/external-link';
+import ConfirmDelete from '../../../components/ConfirmDelete.astro';
+import DateFields from '../../../components/DateFields.astro';
+import Field from '../../../components/Field.astro';
+import KindField from '../../../components/KindField.astro';
+import SelectField from '../../../components/SelectField.astro';
+import Panel from '../../../layouts/Panel.astro';
+import { getDocument, listClients } from '../../../lib/data';
+import { KINDS, KIND_LABEL } from '../../../lib/documents';
+import { formValues } from '../../../lib/form';
+import { dateLong } from '../../../lib/format';
+
+const notify = (message: string) => Astro.cookies.set('aviso', message, { path: '/', maxAge: 30 });
+
+const removed = Astro.getActionResult(actions.documents.remove);
+if (removed && !removed.error) {
+	notify('Documento eliminado del panel.');
+	return Astro.redirect('/proformas');
+}
+const saved = Astro.getActionResult(actions.documents.save);
+if (saved && !saved.error) {
+	notify('Cambios guardados.');
+	return Astro.redirect(Astro.url.pathname);
+}
+
+const doc = getDocument(Number(Astro.params.id));
+if (!doc) return new Response(null, { status: 404 });
+
+const file = `/archivos/documento/${doc.id}`;
+const isPdf = doc.ext === 'pdf';
+const [year, month, day] = doc.date.split('-');
+const value = await formValues(Astro.request, !!saved?.error, { ...doc, year, month, day });
+const fields = isInputError(saved?.error) ? saved.error.fields : {};
+const error = saved?.error && !isInputError(saved.error) ? saved.error.message : removed?.error?.message;
+---
+
+<Panel title={doc.title} error={error}>
+	<a href="/proformas" class="inline-flex h-11 items-center gap-2 font-medium text-muted hover:text-ink">
+		<ArrowLeft size={18} aria-hidden="true" />
+		Proformas y contratos
+	</a>
+	<header class="mt-1 flex flex-wrap items-end justify-between gap-4">
+		<div class="min-w-0">
+			<h1 class="text-3xl font-bold break-words sm:text-4xl">{doc.title}</h1>
+			<p class="mt-2 text-muted">
+				{KIND_LABEL[doc.kind]} {doc.date.length === 10 ? 'del' : 'de'} {dateLong(doc.date)}
+				{doc.client_id && <>, <a href={`/clientes/${doc.client_id}`} class="text-ink underline underline-offset-4">{doc.client}</a></>}
+			</p>
+		</div>
+		<div class="flex flex-wrap gap-3">
+			{
+				isPdf && (
+					<a href={file} target="_blank" class="btn">
+						<ExternalLink size={18} aria-hidden="true" />
+						Abrir PDF
+					</a>
+				)
+			}
+			<a href={`${file}?descargar`} class="btn btn-primary">
+				<Download size={18} aria-hidden="true" />
+				{isPdf ? 'Descargar' : 'Descargar para abrir en Word'}
+			</a>
+		</div>
+	</header>
+
+	<div class:list={['mt-8 grid gap-8', isPdf && 'xl:grid-cols-[24rem_minmax(0,1fr)]']}>
+		<div class="max-w-xl min-w-0 space-y-8">
+			<form method="POST" action={actions.documents.save} class="space-y-5">
+				<input type="hidden" name="id" value={doc.id} />
+				<Field label="Nombre" name="title" value={value('title')} required errors={fields.title} />
+				<DateFields year={value('year')} month={value('month')} day={value('day')} />
+				<KindField value={KINDS.find((k) => k === value('kind'))} />
+				<SelectField label="Cliente" name="client_id" value={Number(value('client_id')) || null} options={listClients()} empty="Sin cliente" />
+				<button class="btn btn-primary">Guardar cambios</button>
+			</form>
+			<ConfirmDelete
+				action={actions.documents.remove}
+				id={doc.id}
+				label="Eliminar"
+				question="¿Eliminar este documento?"
+				detail="Se borra del panel junto con su copia. El archivo original de tu carpeta no se toca."
+			/>
+		</div>
+		{isPdf && <iframe src={`${file}#view=FitH`} title={`PDF de ${doc.title}`} class="order-first hidden h-[70vh] w-full rounded-lg border border-line bg-field md:block xl:order-none xl:h-[calc(100dvh-5rem)]"></iframe>}
+	</div>
+</Panel>
