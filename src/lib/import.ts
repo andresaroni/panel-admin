@@ -21,12 +21,6 @@ function addClient(panel: Panel, client: { name: string; contact?: string; email
 	return id;
 }
 
-/** El cliente con ese nombre, sin distinguir acentos ni mayúsculas; si no existe, se crea. */
-export function findOrCreateClient(panel: Panel, name: string): number | null {
-	const key = keyOf(name);
-	return key ? (clientNamed(panel, key) ?? addClient(panel, { name: name.trim() })) : null;
-}
-
 /** El cliente de la proforma: el que ya existe con ese nombre, o uno nuevo con sus datos. */
 function clientFor(panel: Panel, { client }: PdfProforma): number | null {
 	const key = keyOf(client.name);

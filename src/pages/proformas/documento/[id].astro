@@ -8,6 +8,7 @@ import DateFields from '../../../components/DateFields.astro';
 import Field from '../../../components/Field.astro';
 import KindField from '../../../components/KindField.astro';
 import SelectField from '../../../components/SelectField.astro';
+import WordPreview from '../../../components/WordPreview.astro';
 import Panel from '../../../layouts/Panel.astro';
 import { getDocument, listClients } from '../../../lib/data';
 import { KINDS, KIND_LABEL } from '../../../lib/documents';
@@ -68,7 +69,7 @@ const error = saved?.error && !isInputError(saved.error) ? saved.error.message :
 		</div>
 	</header>
 
-	<div class:list={['mt-8 grid gap-8', isPdf && 'xl:grid-cols-[24rem_minmax(0,1fr)]']}>
+	<div class="mt-8 grid gap-8 xl:grid-cols-[24rem_minmax(0,1fr)]">
 		<div class="max-w-xl min-w-0 space-y-8">
 			<form method="POST" action={actions.documents.save} class="space-y-5">
 				<input type="hidden" name="id" value={doc.id} />
@@ -86,6 +87,12 @@ const error = saved?.error && !isInputError(saved.error) ? saved.error.message :
 				detail="Se borra del panel junto con su copia. El archivo original de tu carpeta no se toca."
 			/>
 		</div>
-		{isPdf && <iframe src={`${file}#view=FitH`} title={`PDF de ${doc.title}`} class="order-first hidden h-[70vh] w-full rounded-lg border border-line bg-field md:block xl:order-none xl:h-[calc(100dvh-5rem)]"></iframe>}
+		{
+			isPdf ? (
+				<iframe src={`${file}#view=FitH`} title={`PDF de ${doc.title}`} class="order-first hidden h-[70vh] w-full rounded-lg border border-line bg-field md:block xl:order-none xl:h-[calc(100dvh-5rem)]"></iframe>
+			) : (
+				<WordPreview file={file} title={doc.title} old={doc.ext === 'doc'} class="order-first h-[70vh] w-full xl:order-none xl:h-[calc(100dvh-5rem)]" />
+			)
+		}
 	</div>
 </Panel>

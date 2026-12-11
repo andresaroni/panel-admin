@@ -17,6 +17,7 @@
     "@lucide/astro": "^1.89.0",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.5.0",
+    "docx-preview": "^0.4.1",
     "pdf-lib": "^1.17.1",
     "tailwindcss": "^4.3.5"
   },

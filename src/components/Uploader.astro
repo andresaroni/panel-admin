@@ -3,6 +3,7 @@ import { actions } from 'astro:actions';
 import Upload from '@lucide/astro/icons/upload';
 import DateFields from './DateFields.astro';
 import KindField from './KindField.astro';
+import SelectField from './SelectField.astro';
 import { listClients } from '../lib/data';
 
 const { panel } = Astro.locals;
@@ -25,10 +26,10 @@ const clients = listClients(panel);
 		<input type="file" id="subir-archivos" multiple accept=".pdf,.doc,.docx" aria-label="Archivos" class="sr-only" tabindex="-1" />
 
 		<div id="subir-cliente" class="mt-5">
-			<label for="subir-cliente-nombre" class="font-medium">Cliente</label>
-			<input id="subir-cliente-nombre" name="client" list="subir-clientes" autocomplete="off" aria-describedby="subir-cliente-nota" class="input mt-1.5" />
-			<datalist id="subir-clientes">{clients.map((c) => <option value={c.name} />)}</datalist>
-			<p id="subir-cliente-nota" class="mt-1.5 text-sm text-muted">Si aún no existe, se crea con ese nombre.</p>
+			<SelectField label="Cliente" name="client_id" value={null} options={clients} empty="Sin cliente" />
+			<p class="mt-1.5 text-sm text-muted">
+				¿No está en la lista? <a href="/clientes/nuevo" class="underline underline-offset-4 hover:text-ink">Créalo primero</a> y vuelve a subir el documento.
+			</p>
 		</div>
 
 		<ul id="subir-lista" class="mt-5 divide-y divide-line border-y border-line"></ul>

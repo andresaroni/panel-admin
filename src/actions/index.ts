@@ -1,10 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
+import { getClient } from '../lib/data';
 import { change, deleteFile, fileKey, logoKey } from '../lib/db';
 import { DOC_TYPES, KINDS, extOf, joinDate, knownDocument } from '../lib/documents';
 import { dateLong, plural } from '../lib/format';
-import { findOrCreateClient, importFolder, importProforma } from '../lib/import';
+import { importFolder, importProforma } from '../lib/import';
 import { LOGO_TYPES } from '../lib/logo';
 import { readProforma } from '../lib/pdf';
 import { STATUSES } from '../lib/status';
@@ -57,7 +58,7 @@ export const server = {
 		upload: defineAction({
 			accept: 'form',
 			input: z.object({
-				client: text,
+				client_id: id.nullable(),
 				sha: z.array(sha),
 				name: z.array(z.string()),
 				meta: z.array(z.string()),
@@ -94,7 +95,7 @@ export const server = {
 							const docDate = joinDate(input.year[i] ?? '', input.month[i] ?? '', input.day[i] ?? '');
 							panel.documents.push({
 								id: panel.nextId++,
-								client_id: findOrCreateClient(panel, input.client),
+								client_id: getClient(panel, input.client_id)?.id ?? null,
 								kind: input.kind[i] ?? 'otro',
 								title: input.title[i]?.trim() || name.replace(/\.[^.]+$/, ''),
 								date: docDate,

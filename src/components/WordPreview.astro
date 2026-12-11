@@ -1,0 +1,75 @@
+---
+interface Props {
+	/** De dónde se descarga el Word. */
+	file: string;
+	title: string;
+	/** Los .doc, anteriores a 2007, no se pueden mostrar. */
+	old: boolean;
+	class?: string;
+}
+const { file, title, old, class: className } = Astro.props;
+const failed = old
+	? 'Este Word es de un formato antiguo (.doc) y no se puede mostrar aquí. Descárgalo o, desde Word, guárdalo como .docx y súbelo de nuevo.'
+	: 'No se pudo mostrar este documento. Descárgalo para abrirlo en Word.';
+---
+
+<div id="word" data-file={file} data-title={`Documento ${title}`} data-failed={failed} class:list={['relative overflow-hidden rounded-lg border border-line bg-field', className]}>
+	<p role="status" class="absolute inset-0 flex items-center justify-center p-6 text-center text-muted">Abriendo el documento…</p>
+</div>
+
+<script>
+	const box = document.querySelector<HTMLElement>('#word')!;
+	const status = box.querySelector('p')!;
+	const { file, title, failed } = box.dataset as Record<string, string>;
+
+	/** Una página aparte: los estilos del Word y los del panel no se mezclan, y no puede ejecutar scripts. */
+	function addFrame() {
+		const frame = document.createElement('iframe');
+		frame.title = title;
+		frame.setAttribute('sandbox', 'allow-same-origin allow-popups');
+		frame.className = 'invisible relative size-full';
+		frame.srcdoc = `<!doctype html><html lang="es"><head><style>
+			html { background: #808080; }
+			body { margin: 0; }
+			.docx-wrapper { background: none !important; padding: 16px 16px 0 !important; }
+			.docx-wrapper > section.docx { box-shadow: none !important; margin-bottom: 16px !important; }
+		</style></head><body></body></html>`;
+		return new Promise<HTMLIFrameElement>((resolve) => {
+			frame.addEventListener('load', () => resolve(frame), { once: true });
+			box.append(frame);
+		});
+	}
+
+	async function show() {
+		const response = await fetch(file);
+		if (!response.ok) throw new Error(`${response.status}`);
+		const [{ renderAsync }, data, frame] = await Promise.all([import('docx-preview'), response.blob(), addFrame()]);
+		const page = frame.contentDocument!;
+		// Los estilos van en <body>, antes de las hojas. Los trozos de HTML incrustados se omiten.
+		await renderAsync(data, page.body, undefined, { ignoreLastRenderedPageBreak: false, renderAltChunks: false });
+
+		for (const link of page.querySelectorAll('a')) {
+			const href = link.getAttribute('href') ?? '';
+			if (/^(https?:|mailto:)/i.test(href)) {
+				link.target = '_blank';
+				link.rel = 'noopener noreferrer';
+			} else if (!href.startsWith('#')) link.removeAttribute('href');
+		}
+
+		// Las hojas tienen el ancho del papel: si no caben, se achican.
+		const wrapper = page.querySelector<HTMLElement>('.docx-wrapper')!;
+		const sheets = [...wrapper.querySelectorAll<HTMLElement>(':scope > section')];
+		const width = Math.max(...sheets.map((sheet) => sheet.offsetWidth)) + 32;
+		new ResizeObserver(() => {
+			wrapper.style.zoom = String(Math.min(1, page.documentElement.clientWidth / width));
+		}).observe(frame);
+
+		frame.classList.remove('invisible');
+		status.hidden = true;
+	}
+
+	show().catch(() => {
+		box.querySelector('iframe')?.remove();
+		status.textContent = failed;
+	});
+</script>
